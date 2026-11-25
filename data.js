@@ -17,10 +17,9 @@ window.RH_RULES = {
 window.RH_DATA = {
   words: {
     title: 'Referral Health prototype',
-    banner: 'Prototype. Sample data only. Kellaway Point Eye Specialists is not a real practice.',
+    banner: 'Prototype with sample data. Kellaway Point Eye Specialists is not a real practice.',
     sidePractice: 'Practice side',
     sidePeter: 'Referral Health side',
-    switchHint: 'The practice never sees the Referral Health side.',
     reset: 'Start again',
     resetDone: 'Back to the start. Sample data reset.',
     useSample: 'Use sample files',
@@ -35,11 +34,11 @@ window.RH_DATA = {
       typed: 'Typed in'
     },
     fillSample: 'Fill with sample numbers',
-    noEmail: 'In this prototype, no email is sent. This is what it would say.',
-    notInPrototype: 'Not part of this prototype.',
+    noEmail: 'In this prototype, no email is sent.',
+    timePasses: 'Time passes: it’s now',
+    continue: 'Continue',
     waitingForRequest: 'Request a call on the practice side to see it arrive here.',
-    statesMenu: 'States (for testing)',
-    statesHelp: 'For the facilitator. Jumps straight to a drawn screen or state.'
+    simulateLink: 'Simulate the email link arriving'
   },
 
   practice: {
@@ -114,7 +113,7 @@ window.RH_DATA = {
   // P1b preview uses the sample columns; pairs are DERIVED (see report): the data file names no same-clinic pairs.
   p1b: {
     columns: ['Column A', 'Column B', 'Column C', 'Column D', 'Column E'],
-    pairs: [['Tarrow Street Optometry', 'Tarrow St Optometry'], ['Saltmarsh Optometrists', 'Saltmarsh Optometry']]
+    pairs: [['Saltmarsh Optometrists', 'Saltmarsh Optom']]
   },
 
   // Figures the content designer worked by hand. The app checks its own computation against these and logs any difference.
@@ -130,107 +129,95 @@ window.RH_DATA = {
     signedIn: 'Peter',
     clock: 'Wed 18 Nov, 8:40 am',
     reportsMade: '14 this month · 37 all time',
-    // Needs action, most urgent first. due.kind: over | due | text
-    needsAction: [
-      { id: 'corella', what: 'Call request, first contact', practice: 'Corella Ridge Eye Surgeons', holder: 'Maria', dueAt: 'Tue 17 Nov, 3:05 pm', sort: 0 },
-      { id: 'pelican', what: 'Next contact attempt', practice: 'Pelican Street Eye Doctors', holder: 'Maria', dueAt: 'Wed 18 Nov, 11:00 am', sort: 10 },
-      { id: 'tidewater', what: 'Call request, first contact', practice: 'Tidewater Ophthalmology', holder: null, dueAt: 'Wed 18 Nov, 2:30 pm', sort: 20 },
-      { id: 'hand', what: 'Hand check', practice: '', holder: null, dueAt: 'Wed 18 Nov, 4:15 pm', sort: 30, opens: 'hand-check' },
-      { id: 'stonebridge', what: 'Summary not sent', practice: 'Stonebridge Eye Centre', holder: 'Peter', due: { kind: 'due', text: 'Conversation held Tue 17 Nov' }, sort: 40 },
-      { id: 'banksia', what: 'Follow-up due', practice: 'Banksia Grove Eye Clinic', holder: 'Peter', due: { kind: 'due', text: 'Due today' }, sort: 50, mark: 'Changed' },
-      { id: 'mulga', what: 'Conversation booked', practice: 'Mulga Park Ophthalmic', holder: 'Maria', due: { kind: 'due', text: 'Thu 19 Nov, 10:00 am' }, sort: 70 },
-      { id: 'later', what: 'Contact later', practice: '', holder: null, due: { kind: 'due', text: 'Ticked on Mon 16 Nov' }, sort: 90 }
-    ],
+    // Seeded queue (sample data section 5, revised 25 Nov). Due times are fixed against the first shown time,
+    // so moving the clock for Kellaway Point never turns these rows overdue.
     practices: [
-      { name: 'Corella Ridge Eye Surgeons', status: 'Call requested', holder: 'Maria', last: 'Claimed · Mon 16 Nov', next: 'First contact · overdue' },
-      { name: 'Pelican Street Eye Doctors', status: 'Contact attempted', holder: 'Maria', last: 'Message left · Tue 17 Nov', next: 'Next attempt · today, 11:00 am' },
-      { name: 'Tidewater Ophthalmology', status: 'Call requested', holder: null, last: 'Request received · Tue 17 Nov', next: 'First contact · today, 2:30 pm' },
-      { name: 'Mulga Park Ophthalmic', status: 'Conversation booked', holder: 'Maria', last: 'Booked · Mon 16 Nov', next: 'Conversation · Thu 19 Nov, 10:00 am' },
-      { name: 'Stonebridge Eye Centre', status: 'Conversation held', flag: 'Summary not sent', holder: 'Peter', last: 'Record completed · Tue 17 Nov', next: 'Send summary · today' },
-      { name: 'Banksia Grove Eye Clinic', status: 'Follow-up due 18 Nov', holder: 'Peter', last: 'Summary sent · Wed 11 Nov', next: 'Follow-up call · today' },
-      { name: 'Lyrebird Eye Associates', status: 'Signed up', holder: 'Maria', last: 'Signed up · Fri 6 Nov', next: '', closed: true },
-      { name: 'Fenwick Road Eye Specialists', status: 'Not now', holder: 'Peter', last: 'Not now · Mon 9 Nov', next: '', closed: true }
+      { id: 'corella', name: 'Corella Ridge Eye Surgeons', stage: 'claimed', holder: 'Maria', received: 'Mon 16 Nov, 3:05 pm', claimed: 'Mon 16 Nov',
+        row: { what: 'Call request, first contact', dueAt: 'Tue 17 Nov, 3:05 pm' }, last: 'Claimed · Mon 16 Nov', next: 'First contact · overdue' },
+      { id: 'pelican', name: 'Pelican Street Eye Doctors', stage: 'attempted', holder: 'Maria', received: null,
+        attempts: [['Tue 17 Nov, 11:00 am', 'Message left', 'phone', 'Maria']], nextAttempt: 'Wed 18 Nov, 11:00 am',
+        row: { what: 'Next contact attempt', dueAt: 'Wed 18 Nov, 11:00 am' }, last: 'Message left · Tue 17 Nov', next: 'Next attempt · today, 11:00 am' },
+      { id: 'tidewater', name: 'Tidewater Ophthalmology', stage: 'new', holder: null, received: 'Tue 17 Nov, 2:30 pm',
+        row: { what: 'Call request, first contact', dueAt: 'Wed 18 Nov, 2:30 pm' }, last: 'Request arrived · Tue 17 Nov', next: 'First contact · today, 2:30 pm',
+        cancelled: 'Thu 19 Nov, 8:05 am' },
+      { id: 'mulga', name: 'Mulga Park Ophthalmic', stage: 'booked', holder: 'Maria', received: null, claimed: 'Fri 13 Nov, 10:10 am',
+        reached: 'Mon 16 Nov, 9:30 am', booking: { date: 'Tue 17 Nov', time: '3:00 pm', channel: 'Phone' },
+        row: { what: 'Call time has passed', sub: 'Booked Tue 17 Nov, 3:00 pm. Not marked as held.', dueAt: 'Tue 17 Nov, 3:00 pm' }, last: 'Booked · Mon 16 Nov', next: 'Mark call as held · time has passed' },
+      { id: 'larkhill', name: 'Larkhill Eye Clinic', stage: 'record', holder: 'Peter', received: null,
+        held: 'Tue 17 Nov',
+        recordMissing: ['plans', 'nextHolder', 'nextDate'],
+        row: { what: 'Record not complete' }, last: 'Call held · Tue 17 Nov', next: 'Complete record · today' },
+      { id: 'stonebridge', name: 'Stonebridge Eye Centre', stage: 'summary', holder: 'Peter', received: null, summaryTo: 'reception@stonebridgeeye.example',
+        held: 'Tue 17 Nov',
+        row: { what: 'Summary not sent', sub: 'Call held Tue 17 Nov' }, last: 'Record completed · Tue 17 Nov', next: 'Send summary · today' },
+      { id: 'banksia', name: 'Banksia Grove Eye Clinic', stage: 'followup', holder: 'Peter', received: null,
+        sent: 'Wed 11 Nov',
+        status: 'Follow-up due 18 Nov', changed: true,
+        row: { what: 'Follow-up due', dueText: 'Due today' }, last: 'Summary sent · Wed 11 Nov', next: 'Follow-up call · today' },
+      { id: 'lyrebird', name: 'Lyrebird Eye Associates', stage: 'closed', status: 'Signed up', holder: 'Maria', received: null, last: 'Signed up · Fri 6 Nov', next: '', closed: true, closedLine: 'Signed up 6 Nov' },
+      { id: 'fenwick', name: 'Fenwick Road Eye Specialists', stage: 'closed', status: 'Not now', holder: 'Peter', received: null, last: 'Not now · Mon 9 Nov', next: '', closed: true, closedLine: 'Not now' }
     ],
-    // Hand check item: the data file gives only these facts. Unknown values stay as stand-ins (see report).
+    rowOrder: ['corella', 'mulga', 'pelican', 'tidewater', 'hand', 'larkhill', 'stonebridge', 'banksia'],
     handCheck: {
-      due: 'Report due to the practice by 4:15 pm, today',
+      received: 'Tue 17 Nov, 4:15 pm',
+      dueAt: 'Wed 18 Nov, 4:15 pm',
       masked: 'p•••••@k•••••.example',
       files: [
-        { name: '[File name]', month: 'August', rows: '[N]' },
-        { name: '[File name]', month: 'September', rows: '[N]' },
-        { name: '[File name]', month: null, problem: 'Month not clear', rows: '[N]' }
-      ]
+        { name: 'referrals-2026-08.csv', month: 'August', clinics: 12, people: 27 },
+        { name: 'referrals-gps-2026-09.csv', month: null, monthProblem: 'month not clear', clinics: 12, people: 25 },
+        { name: 'referrals-2026-10-scan.pdf', month: null, monthProblem: 'will not open', clinics: null, people: null }
+      ],
+      problems: [
+        { id: 'scan', text: 'referrals-2026-10-scan.pdf: will not open.', settle: 'leave', settled: 'Left out of the report' },
+        { id: 'month', text: 'referrals-gps-2026-09.csv: month not clear.', settle: 'month', options: ['August', 'September', 'October'], answer: 'September', settled: 'Month: September' }
+      ],
+      result: ['Report: Partial', 'Read: 12 clinics · 27 people', 'Drop: 9 fewer referrals, September against August', 'Banner: This report compares two months: August and September.'],
+      releasedAt: 'Wed 18 Nov, 10:05 am',
+      reasons: ['We could not find referral numbers in the files.', 'The files cover one month only. The report needs at least two.', 'We could not tell which month each file covers.', 'The files would not open.', 'The files included patient details, so we have removed them. Please send referral numbers only.']
     },
-    contactLater: { contact: '0400 000 000', ticked: 'Mon 16 Nov' },
-
     kellaway: {
-      due: '9:12 am, Thu 19 Nov',
       received: 'Wed 18 Nov, 9:12 am',
-      // Scripted clock for actions taken during the test, in the order the sample history gives.
+      cancelled: 'Thu 19 Nov, 8:05 am',
       times: {
         claim: 'Wed 18 Nov, 9:20 am',
         attempt1: 'Wed 18 Nov, 9:45 am',
-        attempt2: 'Thu 19 Nov, 9:50 am',
-        attempt3: 'Thu 19 Nov, 11:30 am',
-        nextAttemptDue: 'Thu 19 Nov, 9:45 am',
+        afterMessage: 'Thu 19 Nov, 9:45 am',
+        reached: 'Thu 19 Nov, 9:50 am',
         book: 'Thu 19 Nov, 9:55 am',
         area: 'Thu 19 Nov, 10:05 am',
+        beforeCall: 'Fri 20 Nov, 2:25 pm',
+        held: 'Fri 20 Nov, 3:05 pm',
+        afterCall: 'Fri 20 Nov, 3:15 pm',
         recordDone: 'Fri 20 Nov, 3:20 pm',
         summarySent: 'Fri 20 Nov, 4:10 pm',
         changed: 'Mon 23 Nov, 8:15 am'
       },
-      booking: { date: 'Fri 20 Nov', time: '2:30 pm', channel: 'Phone', attends: 'Priya, Dr Tomas' },
+      booking: { date: 'Fri 20 Nov 2026', time: '2:30 pm', channel: 'Phone', attends: 'Priya, Dr Tomas' },
       changed: { field: 'Best time', old: 'Weekdays after 2 pm', now: 'Mornings before 10 am' },
       record: {
-        date: 'Fri 20 Nov 2026', channel: 'Phone', fromPractice: 'Priya, Dr Tomas', fromRH: 'Peter',
+        channel: 'Phone', fromPractice: 'Priya, Dr Tomas', fromRH: 'Peter',
         corrections: [
-          { clinic: 'Marlow Vale Medical', person: 'Dr Colin Abara', type: 'Retired', note: 'Retired in September. Practice confirmed.', removesClinic: true, emailLine: 'Dr Colin Abara has retired.' },
-          { clinic: 'Bellbird Optical', person: 'Ruby Sato', type: 'On leave', note: 'Back in the new year.', removesClinic: false, emailLine: 'Ruby Sato is on leave.' }
+          { clinic: 'Marlow Vale Medical', person: 'Dr Colin Abara', type: 'Retired', note: 'Retired in September. Practice confirmed.', emailLine: 'Dr Colin Abara has retired.' },
+          { clinic: 'Bellbird Optical', person: 'Ruby Sato', type: 'On leave', note: 'Back in the new year.', emailLine: 'Ruby Sato is on leave.' }
         ],
         countReason: 'Marlow Vale Medical removed (2). Dr Abara has retired.',
-        value: 1000, valueNote: 'illustrative only',
-        givenBy: 'Dr Tomas',
-        basis: 'Per month',
-        worked: '$1,000 × 32 referrals. August against October.',
-        said: 'Yes',
+        value: 1000, givenBy: 'Dr Tomas', worked: '$1,000 × 32 referrals. August against October.',
         shortlistAdded: ['Ferncliff Family Practice'],
         shortlistConfirmed: 'Confirmed with the practice',
         plans: 'RECOVER', planNotes: 'Wants to see what RECOVER covers before deciding.',
         questions: 'Asked how often a consultant would visit. Asked whether GPs and optometrists are handled the same way.',
-        outcome: 'Follow-up due', outcomeDate: 'Wed 25 Nov 2026',
-        nextStep: 'Call Priya for a decision on RECOVER', nextHolder: 'Peter', nextDate: 'Wed 25 Nov 2026'
+        outcome: 'Follow-up due', nextStep: 'Call Priya for a decision on RECOVER', nextHolder: 'Peter', nextDate: 'Wed 25 Nov 2026'
       },
       email: {
         to: 'priya@kellawaypoint.example',
-        from: 'Peter, Referral Health (peter@referralhealth.example)',
+        from: 'Peter, Referral Health',
         subject: 'Summary of our conversation, with your estimate',
-        greeting: 'Hi Priya,',
         opening: 'Thank you for your time on Friday 20 November, and please thank Dr Tomas as well. Here is what we covered, in writing.',
         confirmedOn: 'Friday 20 November',
         nextLine: 'A call with you for a decision on RECOVER. Peter will do this by Wednesday 25 November.',
         reportLink: 'referralhealth.example/report/sample',
         closing: 'If anything here is not as you remember it, reply to this email and I will correct it.',
         signoff: 'Peter\nReferral Health\npeter@referralhealth.example'
-      },
-      pickedUpLater: {
-        signedIn: 'Maria',
-        status: 'Follow-up due 25 Nov',
-        strip: {
-          last: 'Summary sent · Peter · Fri 20 Nov',
-          next: 'Call Priya for a decision on RECOVER · Peter · Wed 25 Nov',
-          conversation: 'Fri 20 Nov', value: '$1,000', count: '32', estimate: '$32,000 per month', said: 'Yes', summary: 'Sent Fri 20 Nov'
-        },
-        history: [
-          ['Wed 18 Nov, 9:12 am', 'Practice', 'Call requested'],
-          ['Wed 18 Nov, 9:20 am', 'Peter', 'Claimed'],
-          ['Wed 18 Nov, 9:45 am', 'Peter', 'Contact attempt: message left (phone)'],
-          ['Thu 19 Nov, 9:50 am', 'Peter', 'Contact attempt: reached (phone)'],
-          ['Thu 19 Nov, 9:55 am', 'Peter', 'Conversation booked: Fri 20 Nov, 2:30 pm'],
-          ['Thu 19 Nov, 10:05 am', 'Peter', 'Area set: No clash'],
-          ['Fri 20 Nov, 3:20 pm', 'Peter', 'Record completed'],
-          ['Fri 20 Nov, 4:10 pm', 'Peter', 'Summary sent to priya@kellawaypoint.example'],
-          ['Mon 23 Nov, 8:15 am', 'Practice', 'Changed: best time']
-        ]
       }
     }
   }
