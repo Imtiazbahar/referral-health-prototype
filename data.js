@@ -112,7 +112,14 @@ window.RH_DATA = {
 
   // P1b preview uses the sample columns; pairs are DERIVED (see report): the data file names no same-clinic pairs.
   p1b: {
-    columns: ['Column A', 'Column B', 'Column C', 'Column D', 'Column E'],
+    // The file's headers with the first value under each. One row per person per month. Index 1 (clinic) is the read we were unsure about.
+    columns: [
+      { id: 'A', head: 'Referring practice', sample: 'Tarrow Street Optometry' },
+      { id: 'B', head: 'Referring doctor', sample: 'Hannah Brooks' },
+      { id: 'C', head: 'Month', sample: 'Aug 2026' },
+      { id: 'D', head: 'Referrals', sample: '4' }
+    ],
+    unsure: 1,
     pairs: [['Saltmarsh Optometrists', 'Saltmarsh Optom']]
   },
 
@@ -204,9 +211,9 @@ window.RH_DATA = {
         value: 1000, givenBy: 'Dr Tomas', worked: '$1,000 × 32 referrals. August against October.',
         shortlistAdded: ['Ferncliff Family Practice'],
         shortlistConfirmed: 'Confirmed with the practice',
-        plans: 'RECOVER', planNotes: 'Wants to see what RECOVER covers before deciding.',
+        plans: 'Recover', planNotes: 'Wants to see what Recover covers before deciding.',
         questions: 'Asked how often a consultant would visit. Asked whether GPs and optometrists are handled the same way.',
-        outcome: 'Follow-up due', nextStep: 'Call Priya for a decision on RECOVER', nextHolder: 'Peter', nextDate: 'Wed 25 Nov 2026'
+        outcome: 'Follow-up due', nextStep: 'Call Priya for a decision on Recover', nextHolder: 'Peter', nextDate: 'Wed 25 Nov 2026'
       },
       email: {
         to: 'priya@kellawaypoint.example',
@@ -214,7 +221,7 @@ window.RH_DATA = {
         subject: 'Summary of our conversation, with your estimate',
         opening: 'Thank you for your time on Friday 20 November, and please thank Dr Tomas as well. Here is what we covered, in writing.',
         confirmedOn: 'Friday 20 November',
-        nextLine: 'A call with you for a decision on RECOVER. Peter will do this by Wednesday 25 November.',
+        nextLine: 'A call with you for a decision on Recover. Peter will do this by Wednesday 25 November.',
         reportLink: 'referralhealth.example/report/sample',
         closing: 'If anything here is not as you remember it, reply to this email and I will correct it.',
         signoff: 'Peter\nReferral Health\npeter@referralhealth.example'
