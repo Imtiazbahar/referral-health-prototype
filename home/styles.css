@@ -276,12 +276,11 @@ a { color: inherit; text-decoration: none; }
   display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
 }
 .step-cell.is-on { background-color: var(--sky); }
-.step-cell.is-empty { display: none; }
 .step-n {
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: 13px; font-weight: 500; letter-spacing: 0.6px;
 }
-.step-cell p:last-child { font-size: 17px; line-height: 1.32; letter-spacing: -0.2px; }
+.step-cell p:last-child { font-size: 17px; line-height: 1.32; letter-spacing: -0.2px; text-wrap: pretty; }
 
 /* ---------- Report: Pencil wgRoR ---------- */
 .report {
@@ -373,11 +372,25 @@ a { color: inherit; text-decoration: none; }
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 
+/* Smallest phones: the header button drops its arrow so the page never slides sideways. */
+@media (max-width: 359px) {
+  .nav .btn-arrow { display: none; }
+  .nav .btn-label { padding: 0 18px; border-radius: 22px; }
+  .spark-list li { grid-template-columns: minmax(0, 1fr) 80px 64px; }
+}
+
 @media (min-width: 905px) {
-  :root { --side: 80px; }
-  .display-xl { font-size: 112px; letter-spacing: -4.4px; }
-  .display-lg { font-size: 96px; letter-spacing: -3.8px; }
-  .display-md { font-size: 72px; letter-spacing: -2.6px; }
+  :root {
+    --side: 80px;
+    /* Content width, 1280 at the 1440 design. Type and columns below are shares of it, so the layout scales down instead of running off the page. */
+    --w: min(100vw - 160px, 1280px);
+    --hero-type: calc(var(--w) * 0.1125);
+    --panel-top: calc(var(--hero-type) * 1.92 + 228px);
+    --hero-h: calc(var(--panel-top) + 436px);
+  }
+  .display-xl { font-size: calc(var(--w) * 0.0875); letter-spacing: -0.039em; }
+  .display-lg { font-size: calc(var(--w) * 0.075); letter-spacing: -0.0396em; }
+  .display-md { font-size: calc(var(--w) * 0.05625); letter-spacing: -0.036em; }
   .body-lg { font-size: 20px; }
 
   .nav { margin-top: 28px; }
@@ -399,37 +412,36 @@ a { color: inherit; text-decoration: none; }
   .glass-rank { width: 320px; padding: 28px; }
   .step-cell::before, .step-cell::after, .how-title::before, .how-title::after { display: none; }
 
-  .hero { min-height: 940px; padding: 0; }
+  .hero { min-height: var(--hero-h); padding: 0; }
   .hero-scrim-top {
     background: linear-gradient(180deg, rgba(7, 22, 51, 0.70) 0%, rgba(7, 22, 51, 0.60) 72%, rgba(7, 22, 51, 0) 100%);
     height: 600px; inset: 0 0 auto;
   }
-  .hero-body { min-height: 940px; padding-top: 150px; }
-  .hero-title { font-size: 144px; letter-spacing: -6px; max-width: 1300px; margin-left: -4px; }
+  .hero-body { min-height: var(--hero-h); padding-top: 150px; }
+  .hero-title { font-size: var(--hero-type); letter-spacing: -0.0417em; max-width: 1300px; margin-left: -4px; }
   .report .display-xl, .trust .display-xl { margin-left: -4px; }
-  .hero-copy { position: absolute; left: var(--side); top: 520px; margin: 0; }
+  .hero-copy { position: absolute; left: var(--side); top: calc(var(--panel-top) + 16px); margin: 0; width: calc(50% - var(--side) - 40px); }
   .hero-lead { font-size: 20px; }
-  .actions { margin-top: 40px; flex-direction: row; align-items: center; gap: 16px; }
+  .actions { margin-top: 40px; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 16px; }
   .glass-main {
-    position: absolute; left: 720px; top: 504px; width: 640px; margin: 0;
+    position: absolute; left: 50%; right: var(--side); top: var(--panel-top); margin: 0;
     padding: 32px 32px 88px;
   }
-  .glass-rank { position: absolute; left: 1040px; top: 800px; margin: 0; width: 320px; }
+  .glass-rank { position: absolute; right: var(--side); top: calc(var(--panel-top) + 296px); margin: 0; width: 320px; }
 
   .problem { min-height: 500px; padding: 150px 0 0; }
-  .problem-in { grid-template-columns: minmax(0, 960px) 320px; align-items: start; gap: 4px; }
+  .problem-in { grid-template-columns: minmax(0, 1fr) minmax(240px, 25%); align-items: start; gap: 4px; }
   .problem .body-lg { padding-top: 16px; }
 
   .how { min-height: 720px; padding: 0; }
-  .how-title { font-size: 72px; letter-spacing: -2.6px; padding: 20px 22px 0; }
+  .how-title { font-size: calc(var(--w) * 0.05625); letter-spacing: -0.036em; padding: 20px 22px 0; }
   .how-grid {
     position: relative;
-    grid-template-columns: repeat(4, 320px);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     grid-template-rows: 280px 280px;
-    justify-content: start;
     background:
       linear-gradient(var(--rule), var(--rule)) 0 0 / 100% 1px no-repeat,
-      linear-gradient(var(--rule), var(--rule)) 0 280px / 100% 1px no-repeat,
+      linear-gradient(var(--rule), var(--rule)) 100% 280px / 50% 1px no-repeat,
       linear-gradient(var(--rule), var(--rule)) 0 560px / 100% 1px no-repeat;
   }
   .how-cross { display: block; position: absolute; inset: 0; pointer-events: none; }
@@ -438,46 +450,45 @@ a { color: inherit; text-decoration: none; }
   .how-cross i::before { left: 0; right: 0; top: 6px; height: 1px; }
   .how-cross i::after { top: 0; bottom: 0; left: 6px; width: 1px; }
   .how-cross i:nth-child(1) { left: -6px; top: -6px; }
-  .how-cross i:nth-child(2) { left: 314px; top: -6px; }
-  .how-cross i:nth-child(3) { left: 634px; top: -6px; }
-  .how-cross i:nth-child(4) { left: 954px; top: -6px; }
-  .how-cross i:nth-child(5) { left: 1274px; top: -6px; }
-  .how-cross i:nth-child(6) { left: -6px; top: 274px; }
-  .how-cross i:nth-child(7) { left: 314px; top: 274px; }
-  .how-cross i:nth-child(8) { left: 634px; top: 274px; }
-  .how-cross i:nth-child(9) { left: 954px; top: 274px; }
-  .how-cross i:nth-child(10) { left: 1274px; top: 274px; }
+  .how-cross i:nth-child(2) { left: calc(25% - 6px); top: -6px; }
+  .how-cross i:nth-child(3) { left: calc(50% - 6px); top: -6px; }
+  .how-cross i:nth-child(4) { left: calc(75% - 6px); top: -6px; }
+  .how-cross i:nth-child(5) { left: calc(100% - 6px); top: -6px; }
+  .how-cross i:nth-child(6), .how-cross i:nth-child(7) { display: none; }
+  .how-cross i:nth-child(8) { left: calc(50% - 6px); top: 274px; }
+  .how-cross i:nth-child(9) { left: calc(75% - 6px); top: 274px; }
+  .how-cross i:nth-child(10) { left: calc(100% - 6px); top: 274px; }
   .how-cross i:nth-child(11) { left: -6px; top: 554px; }
-  .how-cross i:nth-child(12) { left: 314px; top: 554px; }
-  .how-cross i:nth-child(13) { left: 634px; top: 554px; }
-  .how-cross i:nth-child(14) { left: 954px; top: 554px; }
-  .how-cross i:nth-child(15) { left: 1274px; top: 554px; }
-  .how-title { grid-column: 1 / span 2; }
+  .how-cross i:nth-child(12) { left: calc(25% - 6px); top: 554px; }
+  .how-cross i:nth-child(13) { left: calc(50% - 6px); top: 554px; }
+  .how-cross i:nth-child(14) { left: calc(75% - 6px); top: 554px; }
+  .how-cross i:nth-child(15) { left: calc(100% - 6px); top: 554px; }
+  .how-title { grid-area: 1 / 1 / span 2 / span 2; }
   .step-cell { min-height: 279px; height: 279px; padding: 24px 24px 28px; border-top: 0; }
-  .step-cell.is-empty { display: block; }
-  .step-cell p:last-child { font-size: 22px; }
+  .step-cell p:last-child { font-size: clamp(17px, calc(var(--w) * 0.0172), 22px); }
 
   .report { min-height: 1000px; padding: 120px 0 0; }
   .report-scrim {
     background: linear-gradient(180deg, rgba(7, 22, 51, 0.80) 0%, rgba(7, 22, 51, 0.40) 50%, rgba(7, 22, 51, 0.60) 100%);
   }
   .tiles {
-    margin: 248px 0 0 auto; width: 944px;
-    grid-template-columns: repeat(3, 304px); gap: 16px;
+    margin: 248px 0 0 auto; width: calc(100% - 336px);
+    grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
   }
   .report-in { min-height: 880px; }
   .report-kicker, .report-foot { position: absolute; left: var(--side); }
   .report-kicker { top: 640px; margin: 0; }
   .report-foot { top: 676px; margin: 0; }
   .tile-art { min-height: 293px; padding: 24px; }
-  .tile-cap { height: 104px; min-height: 104px; padding: 20px 24px; }
+  .tile { grid-row: span 2; grid-template-rows: subgrid; }
+  .tile-cap { min-height: 104px; padding: 20px 24px; }
   .tile-cap h3 { font-size: 22px; }
   .report-foot { font-size: 20px; }
 
   .service { min-height: 964px; padding: 136px 0 80px; }
   .service-head { text-align: center; justify-items: center; gap: 28px; }
   .service-lead { font-size: 20px; }
-  .service-grid { margin-top: 66px; grid-template-columns: 640px 624px; gap: 16px; align-items: start; }
+  .service-grid { margin-top: 66px; grid-template-columns: minmax(0, 640fr) minmax(0, 624fr); gap: 16px; align-items: start; }
   .plan-grid { grid-template-columns: 1fr; }
   .plan-grid li {
     min-height: 0; padding: 22px 0 24px;
@@ -485,7 +496,7 @@ a { color: inherit; text-decoration: none; }
     display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 8px 24px; align-items: end;
   }
   .plan-kicker { grid-column: 1; }
-  .plan-name { grid-column: 2; margin: 0; font-size: 40px; letter-spacing: -1.5px; }
+  .plan-name { grid-column: 2; margin: 0; font-size: calc(var(--w) * 0.03125); letter-spacing: -0.0375em; }
   .plan-grid li p:last-child { grid-column: 2; }
   .service-photo { height: 388px; margin-top: 0; }
 
@@ -504,5 +515,24 @@ a { color: inherit; text-decoration: none; }
   .site-footer { flex-direction: row; justify-content: space-between; align-items: flex-start; padding-top: 32px; }
   .footer-nav { text-align: right; }
   .footer-nav ul { display: flex; justify-content: flex-end; }
-  .mega-mark { font-size: 208px; letter-spacing: -8px; }
+  .mega-mark { font-size: calc(var(--w) * 0.1625); letter-spacing: -0.0385em; }
+}
+
+@media (min-width: 905px) and (max-width: 1439px) {
+  .glass-note { max-width: min(284px, 100% - 304px); }
+}
+
+/* Too narrow for two things side by side: the ranking card drops below the note, and the report's side text drops below its tiles. */
+@media (min-width: 905px) and (max-width: 1279px) {
+  :root { --hero-h: calc(var(--panel-top) + 516px); }
+  .glass-note { max-width: none; }
+  .glass-rank { top: calc(var(--panel-top) + 376px); width: 288px; }
+  .tiles { width: 100%; margin-top: 160px; }
+  .report-in { min-height: 0; padding-bottom: 96px; }
+  .report { min-height: 0; }
+  .report-kicker, .report-foot { position: static; }
+  .report-kicker { margin-top: 48px; }
+  .report-foot { margin-top: 12px; max-width: 560px; }
+  .plan-grid li { grid-template-columns: 1fr; }
+  .plan-kicker, .plan-name, .plan-grid li p:last-child { grid-column: 1; }
 }

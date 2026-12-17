@@ -243,6 +243,7 @@ select.input {
 .tick-label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; max-width: 100%; min-width: 0; }
 .controls .tick-label { color: var(--muted); }
 
+.have-report { padding-bottom: 40px; border-bottom: 1px solid var(--rule); }
 .alert { display: flex; flex-direction: column; gap: 8px; max-width: 40em; }
 .alert .a1 { font-weight: 500; }
 .alert.amber { position: relative; padding-left: 24px; }

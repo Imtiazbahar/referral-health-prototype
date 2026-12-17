@@ -6,6 +6,7 @@
   const app = document.getElementById('app');
   document.documentElement.lang = 'en-AU';
   const KEY = 'rh-prototype-state-v3';
+  const HOME = 'home/';
   let S, P, T;
   function sync() { P = S.P; T = S.T; }
 
@@ -354,7 +355,7 @@
   // Practice side band (proof, report screen): wordmark, stepper, then one point. A way back on a drill-in.
   function band(o) {
     const back = o.back ? `<a class="back" href="#${o.back[1]}" data-act="back" data-arg="${o.back[1]}">${ic('arrow-left')}${esc(o.back[0])}</a>` : '';
-    return `<header class="band"><div class="wrap"><div class="nav"><a class="wordmark" href="home/">Referral Health</a></div>${stepper(o.screen)}
+    return `<header class="band"><div class="wrap"><div class="nav"><a class="wordmark" href="${HOME}">Referral Health</a></div>${stepper(o.screen)}
       <div class="band-head tall"><div>${back}<h1 id="main-h" tabindex="-1" class="title">${esc(o.title)}</h1>${o.line ? `<p class="band-line">${esc(o.line)}</p>` : ''}</div></div></div></header>`;
   }
   /* ---------- P1 Add your numbers ---------- */
@@ -388,7 +389,8 @@
           ${P.handErr ? `<p class="err" id="hand-err">${esc(P.handErr)}</p>` : ''}<p class="help" id="hand-help">Used only to send you this report.</p></div>
         <p>${link('Not now, show my other options', 'close-hand')}</p></form>` : '';
     const withoutLine = P.without ? `<p class="mt8">Built without ${esc(problemFile())}. The report will say ${MN[2]} may be incomplete.</p>` : '';
-    const replaceLine = P.ds ? `<div class="alert"><p class="a1">New numbers start a new first pick. This report stays until the new one is built.</p>${P.request ? '<p class="muted">You have asked for a call from a person from Referral Health, so Referral Health will get the new report as an update.</p>' : ''}</div>` : '';
+    const haveReport = P.ds ? `<section class="have-report"><h2 class="h2">Your report is still here</h2><p class="caption muted">${esc(D.months.range)}. New numbers replace it and start a new first pick. This report stays until the new one is built.${active() ? ' You have asked for a call from a person from Referral Health, so Referral Health will get the new report as an update.' : ''}</p>
+        <div class="inline slice-quiet mt24">${btn(P.files.length || P.method === 'typed' ? 'outline' : 'primary', 'Go to your report', 'go', { arg: 'report' })}${active() ? link('See your call request', 'go', 'received') : ''}</div></section>` : '';
     const reason = blocker();
     let body;
     if (P.method === 'typed') body = viewTyped();
@@ -399,14 +401,14 @@
           <div class="readback"><p class="lead" id="readback-l1">${monthCounts().map((n, i) => `${MN[i]}: ${plural(n, 'file', 'files')}`).join(' · ')}</p><p class="small muted mt4">Patient and fee columns in these files were not read and are not kept.</p>${withoutLine}</div></div>
         <aside>${shortNote}<div class="file-area compact${shortNote ? ' mt40' : ''}">${btn('secondary', 'Choose files', 'use-sample')}<p class="small muted">${esc(W.uploadHint)}</p></div></aside></div>`
         : `<p class="mt24 measure">Up to six files. One per month, or one per month for each kind of referrer. We read referrer, clinic, month and number of referrals. Nothing else.</p>
-          <div class="file-area mt24">${btn('primary', 'Choose files', 'use-sample')}<p class="muted">Or drop the files here</p><p class="small muted">${esc(W.uploadHint)}</p></div>`;
+          <div class="file-area mt24">${btn(P.ds ? 'outline' : 'primary', 'Choose files', 'use-sample')}<p class="muted">Or drop the files here</p><p class="small muted">${esc(W.uploadHint)}</p></div>`;
       const kept = P.typedRows.some((r) => r.name.trim()) ? `<span class="small muted">${P.typedRows.filter((r) => r.name.trim()).length === 1 ? 'Your row is kept.' : `Your ${P.typedRows.filter((r) => r.name.trim()).length} rows are kept.`}</span>` : '';
       body = `<section><h2 class="h2">Upload your referral files</h2><p class="caption muted">We need referrals by referrer for each month. Clinic too, if your system has it. No patient records. No account needed.</p>${fileList}${probOpen ? '' : `<p class="inline mt40">${link('Can’t export? Type the numbers in', 'method', 'typed')}${kept}</p>`}</section>`;
     }
     const lead = P.method === 'typed' && !reason ? 'The report will cover only the clinics you enter.' : reason;
     const next = handOpen ? '' : `<div class="next"><div>${lead ? `<p class="${reason ? 'muted' : 'lead'}"${reason ? ' id="cta-reason"' : ''}>${esc(lead)}</p>` : ''}</div>${btn('primary', 'Build my report', 'build', { disabled: !!reason, describedby: reason ? 'cta-reason' : P.files.length ? 'readback-l1' : undefined })}</div>`;
     return band({ screen: 'p1', title: 'Add three months of referrals', line: `Your last three complete months: ${MN[0]} to ${MN[2]}.` })
-      + `<div class="wrap page"><div class="stack">${replaceLine}${problem}${hand}${body}</div>${next}${footer()}</div>`;
+      + `<div class="wrap page"><div class="stack">${haveReport}${problem}${hand}${body}</div>${next}${footer()}</div>`;
   }
   function nobodyRb(f) {
     const cl = withTotals(baseClinics()).filter((c) => D.nobodyClinics.includes(c.name) && c.kind === f.kind && c.m[f.month] > 0);
@@ -491,14 +493,14 @@
     const identity = typed ? `${plural(r.clinics.length, 'clinic', 'clinics')} · typed in` : `${r.clinicCount} clinics · ${r.peopleCount} people · from your files`;
     const checked = ds.hand ? ' · checked by a person from Referral Health' : '';
     const checkedBody = ds.hand && !nobody ? '<p class="small muted mt16">Checked by a person from Referral Health.</p>' : '';
-    const head = band({ screen: 'report', title: nobody ? 'You’re done. Nobody has gone quiet this time.' : 'Your referral report', line: nobody ? 'Nobody from Referral Health will contact you.' : `${D.months.range} · ${identity}` });
+    const head = band({ screen: 'report', title: nobody ? 'You’re done. Nobody has gone quiet this time.' : 'Your referral report', line: nobody ? (active() ? 'A person from Referral Health will call you, as you asked.' : 'Nobody from Referral Health will contact you.') : `${D.months.range} · ${identity}` });
     const grp = (key, title, exp, list) => `<div><h3><button type="button" data-act="grp" data-arg="${key}" aria-expanded="${!!P.grp[key]}">${esc(title)}${ic(P.grp[key] ? 'chevron-up' : 'chevron-down')}</button></h3><p>${esc(exp)}</p>${P.grp[key] ? `<div class="mini-list">${list}</div>` : ''}</div>`;
     const glRow = (name, m) => `<div class="gl-row"><span>${esc(name)}</span><span class="n">${m[0]}</span><span class="n">${m[1]}</span><span class="n">${m[2]}</span></div>`;
     const cells = [];
     if (r.small.length) cells.push(grp('small', `Small changes (${r.small.length})`, 'Clinics that dipped a little. Too small to call quiet, so they are not in the count. You can add them in the next step.', r.small.map((c) => glRow(c.name, c.m)).join('')));
     if (r.person.length) cells.push(grp('person', `One person quieter, clinic steady (${r.person.length})`, `The clinic as a whole has not gone quiet, but one person there sent none in ${MN[2]}. Not in the count. You can add them in the next step.`, r.person.map(({ clinic, people }) => people.map((p) => glRow(`${clinic.name}: ${p.name}`, p.m)).join('')).join('')));
     const asides = cells.length ? `<div class="asides">${cells.join('')}</div>` : '';
-    const replace = P.replaceOpen ? `<div class="confirm mt64"><p class="strong">New numbers start a new first pick. This report stays until the new one is built.</p>${P.request ? '<p>You have asked for a call from a person from Referral Health, so Referral Health will get the new report as an update.</p>' : ''}<p class="acts">${link('Replace numbers', 'replace-go')}${link('Cancel', 'replace')}</p></div>` : '';
+    const replace = P.replaceOpen ? `<div class="confirm mt64"><p class="strong">New numbers start a new first pick. This report stays until the new one is built.</p>${active() ? '<p>You have asked for a call from a person from Referral Health, so Referral Health will get the new report as an update.</p>' : ''}<p class="acts">${link('Replace numbers', 'replace-go')}${link('Cancel', 'replace')}</p></div>` : '';
     const foot = footer(P.replaceOpen ? '' : link('Replace numbers', 'replace'));
     const idLine = nobody ? `<p class="small muted mt16">Your referral report · ${esc(D.months.range)} · ${esc(identity)}${esc(checked)}</p>` : '';
     if (nobody && !P.ending) {
@@ -510,7 +512,7 @@
     const table = nobody ? '' : `<div><h2 class="h2">Who has gone quiet</h2><p class="caption muted">Clinics that sent fewer referrals, or none, in ${MN[2]} than in ${MN[0]}. It does not say why, or what happens next.</p><p class="caption small muted">Check the clinic names. One place written two ways can look like a clinic that sent none.</p>${reportTable(r, ctx)}</div>`;
     const after = P.ending;
     const next = after
-      ? `<div class="next"><div>${link('Change my first pick', 'change-pick')}</div>${btn('primary', after === 'd2' ? 'Back to your call from Referral Health' : 'Done', 'go', { arg: endingRoute() })}</div>`
+      ? `<div class="next"><div class="inline slice-quiet">${nobody && !pickCount() ? '' : link('Change my first pick', 'change-pick')}${active() ? '' : link('Ask for a call from a person from Referral Health', 'ask-report')}</div>${btn('primary', after === 'd2' ? 'Back to your call from Referral Health' : 'Done', 'go', { arg: endingRoute() })}</div>`
       : `<div class="next"><div><p class="lead">Next, pick the referrer clinics to contact first.</p></div>${btn('primary', 'Pick referrer clinics', 'go', { arg: 'choose' })}</div>`;
     return head + `<div class="wrap pb64">${finding(r, caution, nobody ? idLine : checkedBody)}${table}${asides}${next}${replace}${foot}</div>`;
   }
@@ -537,6 +539,7 @@
   }
   function viewChoose() {
     const r = rep(); if (!r) { go('p1'); return ''; }
+    if (active() && P.change !== 'pick') { P.change = 'pick'; P.pickReturn = 'received'; }
     const s = pickSummary(r, P.picks);
     const top5 = r.quiet.slice(0, R.SUGGEST_TOP), also = r.quiet.slice(R.SUGGEST_TOP);
     const inQuiet = new Set(r.quiet.map((c) => c.name));
@@ -555,7 +558,7 @@
     const fail = P.sendFail ? '<p class="err mt8" role="alert">We could not send your change to Referral Health. It is kept here. Try again.</p>' : '';
     const primary = change ? btn('primary', 'Save changes', 'save-pick') : btn('primary', 'See how Referral Health can re-engage them', 'to-who', { disabled: !s.n, describedby: s.n ? undefined : 'none-picked' });
     const back = change
-      ? (P.pickReturn === 'who' ? ['Get back in touch', 'who'] : P.pickReturn === 'decision' ? ['A call from a person from Referral Health', 'decision'] : P.ending === 'd2' ? ['Your call from Referral Health', 'received'] : P.ending === 'self' ? ['Your practice will contact them', 'will-contact'] : ['Your report and first pick', 'not-now'])
+      ? (P.pickReturn === 'who' ? ['Get back in touch', 'who'] : P.pickReturn === 'decision' ? [active() ? 'Change your request for a call' : 'A call from a person from Referral Health', 'decision'] : P.ending === 'd2' ? ['Your call from Referral Health', 'received'] : P.ending === 'self' ? ['Your practice will contact them', 'will-contact'] : ['Your report and first pick', 'not-now'])
       : ['Your report', 'report'];
     const mail = mailPattern({ opener: 'link', send: 'outline' });
     return band({ screen: 'choose', title: 'Pick referrer clinics', line: 'This is your first pick, and yours to choose.', back })
@@ -564,6 +567,7 @@
   }
   function viewWho() {
     const r = rep(); if (!r) { go('p1'); return ''; }
+    if (active()) return toReceived();
     if (!pickCount()) { go('choose'); return ''; }
     const means = ['A person from Referral Health calls you within one business day.', 'On the call, you confirm or change your first pick.', 'Nothing goes to a referrer from Referral Health until that pick is confirmed.'];
     const tiers = r.quiet.length ? `<section class="who-tiers"><h3 class="h3">If you want Referral Health to go further</h3><p class="caption muted">There are three, each adding to the one before. You do not need to choose one now. A person from Referral Health can talk them through on the call.</p>
@@ -578,6 +582,7 @@
   }
   function viewSelf() {
     const r = rep(); if (!r) { go('p1'); return ''; }
+    if (active()) return toReceived();
     const s = pickSummary(r, P.picks);
     return band({ screen: 'will-contact', title: 'You’re done. Your practice will contact these referrer clinics.', line: 'Your first pick is kept.' })
       + `<div class="wrap page"><p>Your practice will get in touch with the referrer clinics you picked.</p><p class="mt8">Nobody from Referral Health will contact your practice unless you ask.</p><p class="mt8">Nothing is sent by Referral Health.</p><p class="mt8">You can close this page.</p>
@@ -590,6 +595,8 @@
   function timeline(stages) { return `<div class="questions"><h3>What happens next</h3><ol>${stages.map((t, i) => `<li><span>${i + 1}</span>${esc(t)}</li>`).join('')}</ol></div>`; }
   function viewD1() {
     const r = rep(); if (!r) { go('p1'); return ''; }
+    // While a request is live this form only changes it or cancels it, however the person got here.
+    if (active() && P.change !== 'request') { P.change = 'request'; P.pickReturn = null; if (!P.d1.name) Object.assign(P.d1, clone(P.request.fields), { errs: {}, notSent: false, fails: 0 }); }
     const d = P.d1, e = d.errs, lock = d.sending, changeMode = P.change === 'request';
     const nobody = !r.quiet.length;
     const talkOnly = nobody && !pickCount();
@@ -600,13 +607,14 @@
       : ['A person from Referral Health gets in touch within one business day of your request.', 'On the call, you confirm or change your first pick and what one referral is worth to your practice. Nothing goes to a referrer from Referral Health until that pick is confirmed.', 'You can talk through three kinds of further help: marketing and promotion on socials; that plus a newsletter; that plus site visits by a consultant. You do not need to choose one on this call unless you want to.', 'Afterwards, a written summary with the estimate arrives by email.'];
     // Kept outside the request form, so the emailed-link form is never nested inside it.
     const notSent = d.notSent ? `<div class="alert" role="alert"><p class="a1 err">Request not sent</p><p>We could not send your request. Your details and first pick are still here. Try again.</p>${d.fails >= 2 ? `<p>${pickCount() ? 'Still not sending. Email your report and first pick so they are not lost.' : 'Still not sending. Email your report so it is not lost.'}</p><div class="mt16">${mailPattern({ opener: 'link', send: 'outline' })}</div>` : ''}</div>` : '';
+    const updated = changeMode && P.updateLine ? `<p class="status" role="status">${esc(P.updateLine)}</p>` : '';
     const changeFail = changeMode && P.sendFail ? '<p class="err" role="alert">We could not send your change to Referral Health. It is kept here. Try again.</p>' : '';
     const cancelBox = P.confirmCancel ? `<div class="confirm" role="alertdialog" aria-labelledby="cc-h" aria-describedby="cc-b"><p class="strong" id="cc-h">Cancel your call request?</p><p class="muted" id="cc-b">Nobody from Referral Health will call. Your report and first pick are kept, and you can ask for a call from a person from Referral Health again at any time.</p><p class="acts">${link('Keep my request', 'keep-request')}${link('Cancel it', 'cancel-request')}</p></div>` : '';
     const primaryLabel = lock ? 'Sending…' : changeMode ? 'Save changes' : d.notSent ? 'Try again' : 'Ask for this call from Referral Health';
-    const back = changeMode ? ['Your call from Referral Health', 'received'] : talkOnly ? ['Your report', 'report'] : P.d1From === 'will-contact' ? ['Your practice will contact them', 'will-contact'] : P.d1From === 'not-now' ? ['Your report and first pick', 'not-now'] : ['Get back in touch', 'who'];
+    const back = changeMode ? ['Your call from Referral Health', 'received'] : talkOnly || P.d1From === 'report' ? ['Your report', 'report'] : P.d1From === 'will-contact' ? ['Your practice will contact them', 'will-contact'] : P.d1From === 'not-now' ? ['Your report and first pick', 'not-now'] : ['Get back in touch', 'who'];
     return band({ screen: 'decision', title: changeMode ? 'Change your request for a call from Referral Health' : 'A call from a person from Referral Health', line: talkOnly ? 'Nobody has gone quiet, so there is no drop to value.' : 'A person from Referral Health will call to check your first pick and your estimate.', back })
       + `<div class="wrap page">${talkOnly ? '<p class="intro">Talk your report through with a person from Referral Health.</p>' : ''}<div class="split-even"><div>${timeline(stages)}${talkOnly ? '' : `<div class="block">${fpLockup(true)}</div>`}</div>
-      <div>${notSent}<form class="form${notSent ? ' mt40' : ''}" data-form="d1" novalidate aria-busy="${lock}">
+      <div>${updated}${notSent}<form class="form${notSent || updated ? ' mt40' : ''}" data-form="d1" novalidate aria-busy="${lock}">
         ${field({ id: 'd1-name', label: 'Your name', bind: 'P.d1.name', value: d.name, err: e.name, autocomplete: 'name', disabled: lock, live: 1 })}
         ${field({ id: 'd1-practice', label: 'Practice name', bind: 'P.d1.practice', value: d.practice, err: e.practice, autocomplete: 'organization', disabled: lock, live: 1 })}
         ${field({ id: 'd1-contact', label: 'Email or phone', bind: 'P.d1.contact', value: d.contact, err: e.contact, help: 'Used to reach you about this call.', disabled: lock, live: 1 })}
@@ -619,6 +627,7 @@
   }
   /* ---------- Endings ---------- */
   function viewD2() {
+    if (P.request && P.request.cancelled) { location.replace('#not-now'); return ''; }
     if (!P.request) { go('decision'); return ''; }
     const req = P.request.fields;
     const nobody = !rep().quiet.length;
@@ -634,6 +643,7 @@
   }
   function viewN1() {
     const r = rep(); if (!r) { go('p1'); return ''; }
+    if (active()) return toReceived();
     const s = pickSummary(r, P.picks);
     return band({ screen: 'not-now', title: s.n ? 'You’re done. Your report and first pick are yours to keep.' : 'You’re done. Your report is yours to keep.', line: P.cancelledLine ? 'Your call request is cancelled. Nobody from Referral Health will call.' : s.n ? 'Your first pick is kept too. Nobody from Referral Health will contact you.' : 'Nobody from Referral Health will contact you.' })
       + `<div class="wrap page">${s.n ? fpLockup(false) : ''}
@@ -1430,7 +1440,8 @@
   function protoBar() {
     const skip = '<button type="button" class="skip" data-act="skip">Skip to main content</button>';
     const line = `<div class="proto-line" role="note"><div class="wrap"><span>${esc(W.banner)}</span>${protoNote ? `<span>${esc(protoNote)}</span>` : ''}</div></div>`;
-    if (S.mode) return skip + line;
+    // Facilitator controls show only after #facilitator. Anyone opening a plain link or coming from the homepage never sees them.
+    if (S.mode || !S.fac) return skip + line;
     const side = PETER_ROUTE(S.route) ? 'peter' : 'practice';
     const sel = (id, label, opts, val, act) => `<span class="inline" style="gap:8px"><label class="fl" for="${id}">${esc(label)}</label><select id="${id}" data-fac="${act}">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === val ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></span>`;
     return skip + line + `<div class="fac" role="region" aria-label="Facilitator controls"><div class="wrap"><span class="fl">Facilitator</span>
@@ -1440,7 +1451,7 @@
       ${S.route === 'p2-hand' ? link(W.simulateLink, 'simulate-link') : ''}
       <details class="states"><summary>States</summary><div class="states-panel">${STATES.map(([g, items]) => `<h3>${esc(g)}</h3>${items.map(([l, id]) => `<button type="button" data-act="preset" data-arg="${id}">${esc(l)}</button>`).join('')}`).join('')}
         <h3>Failures</h3><label class="tick-label">${tick(S.failNext ? 'on' : 'off', 'failnext', '1', 'Make the next send fail')}Make the next send fail</label>
-        <h3>Participant links</h3><p>#test-practice starts the practice side at the first step with no facilitator controls. #test-team starts the Referral Health side at Home with the seeded queue. #facilitator brings these controls back.</p></div></details>
+        <h3>Participant links</h3><p>#test-practice starts the practice side at the first step with no facilitator controls. #test-team starts the Referral Health side at Home with the seeded queue. #new-tester clears the last person’s report and opens the homepage. #facilitator brings these controls back.</p></div></details>
       ${S.confirmReset ? `<span class="proto-msg">Start again? This clears everything in this prototype.</span>${link(W.reset, 'reset-go')}${link('Cancel', 'reset-cancel')}` : link(W.reset, 'reset')}${S.flash ? `<span class="proto-msg" role="status">${esc(S.flash)}</span>` : ''}</div></div>`;
   }
   const PRACTICE = { p1: viewP1, p1b: viewP1b, p2: viewP2, 'p2-hand': viewP2Hand, report: viewReport, choose: viewChoose, who: viewWho, 'will-contact': viewSelf, decision: viewD1, received: viewD2, 'not-now': viewN1 };
@@ -1452,8 +1463,18 @@
   let pending = false, restoring = false, buildTimer = null;
   function schedule() { if (pending) return; pending = true; Promise.resolve().then(() => { pending = false; render(); }).catch((e) => { pending = false; console.error('[RH prototype] render failed', e); }); }
   const TITLES = { p1: 'Add three months of referrals', p1b: 'Check what we read', p2: 'Building your free report', 'p2-hand': 'Your files are sent', report: 'Your referral report', choose: 'Pick referrer clinics', who: 'Referral Health can re-engage these referrers', 'will-contact': 'You’re done', decision: 'A call from a person from Referral Health', received: 'A person from Referral Health will call you', 'not-now': 'You’re done', home: 'Needs action', 'hand-check': 'Hand check', posts: 'Posts', post: 'New post', 'post-ok': 'A post for your OK' };
+  // A build counts only once its report opens. Leaving the building screen any other way puts the earlier report and pick back, and Referral Health hears nothing.
+  function settleBuild() {
+    if (P.before && S.route !== 'p2') {
+      const b = P.before; P.before = null;
+      if (S.route !== 'report') Object.assign(P, b);
+      else if (active()) { P.request.ds = clone(P.ds); P.request.picks = clone(P.picks); const k = kellaway(); if (k) { k.changed = { at: stamp(null), items: [{ field: 'Report', old: 'Earlier numbers', now: 'Replaced numbers' }], ack: false }; logH(k, k.changed.at, 'Changed: numbers replaced', 'Practice'); } }
+    }
+    // While a request is live, every screen but the pick screen shows the pick that was sent.
+    if (active() && !P.before && S.route !== 'p2' && S.route !== 'choose' && JSON.stringify(P.picks) !== JSON.stringify(P.request.picks)) P.picks = clone(P.request.picks);
+  }
   function render() {
-    sync(); ensureSocial(); reseat(); protoNote = '';
+    sync(); settleBuild(); ensureSocial(); reseat(); protoNote = '';
     const a = document.activeElement, fid = a && a.id, sel = a && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
     const fact = a && a.dataset && a.dataset.act ? [a.dataset.act, a.dataset.arg] : null, fprim = a && a.closest && a.closest('.band-act .btn, .next .btn, .who-bar .btn, .form-end .btn'), inApp = a && app.contains(a) && a !== document.body;
     const openStates = !!document.querySelector('.states[open]');
@@ -1484,10 +1505,12 @@
 
   function modeRoute() {
     const h = (location.hash || '').replace(/^#/, '');
-    if (h === 'from-home') { S.mode = ''; S.route = 'p1'; sync(); location.replace('#p1'); return true; }
+    if (h === 'from-home') { S.mode = ''; S.fac = false; S.route = 'p1'; sync(); location.replace('#p1'); return true; }
     if (h === 'test-practice') { S = fresh('practice'); S.route = 'p1'; sync(); location.replace('#p1'); return true; }
     if (h === 'test-team') { S = fresh('team'); sync(); ensureRequest(); S.clockMs = parseDT(K.received); S.route = 'home'; location.replace('#home'); return true; }
-    if (h === 'facilitator') { S.mode = ''; location.replace('#' + (S.route || 'p1')); return true; }
+    // Between testers on one browser: forget the last person's report and start at the homepage.
+    if (h === 'new-tester') { S = fresh(); sync(); try { localStorage.removeItem(KEY); } catch (e) { /* none */ } location.replace(HOME); return true; }
+    if (h === 'facilitator') { S.mode = ''; S.fac = true; location.replace('#' + (S.route || 'p1')); return true; }
     return false;
   }
   window.addEventListener('hashchange', () => {
@@ -1505,6 +1528,8 @@
 
   /* ---------- Shared state helpers ---------- */
   const active = () => P.request && !P.request.cancelled;
+  // Leaves a screen that is untrue while a call request is live, without adding a step to the browser's Back.
+  function toReceived() { P.change = null; P.confirmCancel = false; P.ending = 'd2'; location.replace('#received'); return ''; }
   function resetReportState(kind) {
     P.ds = buildDataset(kind); P.picks = defaultPicks(compute(P.ds)); P.open = {}; P.popen = {}; P.grp = {}; P.cOpen = false; P.cFilter = '';
     if (compute(P.ds).quiet.some((c) => c.name === D.openOnReport)) P.open[D.openOnReport] = true;
@@ -1547,7 +1572,7 @@
     side(arg) { go(S.last[arg] || (arg === 'peter' ? 'home' : 'p1')); },
     reset() { S.confirmReset = true; schedule(); },
     'reset-cancel'() { S.confirmReset = false; schedule(); },
-    'reset-go'() { const mode = S.mode; S = fresh(mode); sync(); S.flash = W.resetDone; try { localStorage.removeItem(KEY); } catch (e) { /* none */ } go(mode === 'team' ? 'home' : 'p1'); window.scrollTo(0, 0); schedule(); },
+    'reset-go'() { const mode = S.mode, fac = S.fac; S = fresh(mode); S.fac = fac; sync(); S.flash = W.resetDone; try { localStorage.removeItem(KEY); } catch (e) { /* none */ } go(mode === 'team' ? 'home' : 'p1'); window.scrollTo(0, 0); schedule(); },
     failnext() { S.failNext = !S.failNext; schedule(); },
     preset(arg) { PRESET[arg](); const d = document.querySelector('.states'); if (d) d.open = false; window.scrollTo(0, 0); },
     go(arg) { go(arg); },
@@ -1635,9 +1660,10 @@
     'typed-clear'() { P.typedRows = emptyRows(10); P.typedKept = false; schedule(); },
     build() {
       if (blocker()) return;
+      const before = { ds: P.ds, picks: P.picks, open: P.open, copy: P.copy };
       const kind = P.method === 'typed' ? 'typed' : P.pcase === 'nobody' ? 'nobody' : P.files.includes('g10') ? 'clean' : 'missing';
       resetReportState(kind); P.copy = { open: false, email: P.copy.email, err: '', sent: '' }; S.hold = false;
-      if (active()) { P.request.ds = clone(P.ds); P.request.picks = clone(P.picks); const k = kellaway(); if (k) { k.changed = { at: stamp(null), items: [{ field: 'Report', old: 'Earlier numbers', now: 'Replaced numbers' }], ack: false }; logH(k, k.changed.at, 'Changed: numbers replaced', 'Practice'); } }
+      P.before = before;
       go('p2');
     },
     'build-p1b'() { P.files = CASE_FILES.clean.slice(); resetReportState('clean'); P.ds.pairs = true; S.hold = false; go('p2'); },
@@ -1694,7 +1720,10 @@
           const k = kellaway(); if (k) { const at = stamp(null); k.changed = { at, items: [{ field: 'First pick', old: plural(before, 'clinic', 'clinics'), now: plural(after, 'clinic', 'clinics') }], ack: false }; logH(k, at, 'Changed: first pick', 'Practice'); }
         }
       }
-      P.change = null; P.sendFail = false; P.pickReturn = null; go(back);
+      P.change = null; P.sendFail = false; P.pickReturn = null;
+      // A changed pick on a live request is already sent, so land on the page that says so. Unsaved details on the form bring them back to it.
+      const unsaved = active() && back === 'decision' && Object.keys(P.request.fields).some((f) => P.d1[f] !== P.request.fields[f]);
+      go(active() && back === 'decision' && !unsaved ? 'received' : back);
     },
     /* D1 / endings */
     'd1-someone'() { P.d1.someone = !P.d1.someone; schedule(); },
@@ -1706,6 +1735,7 @@
       const k = kellaway(); if (k) { const at = stamp(K.cancelled); k.cancelled = at; logH(k, at, 'Call request cancelled by the practice', 'Practice'); }
       P.request.cancelled = true; P.request.cancelledAt = k ? k.cancelled : K.cancelled; P.ending = 'n1'; P.cancelledLine = true; P.change = null; P.confirmCancel = false; P.updateLine = ''; go('not-now');
     },
+    'ask-report'() { P.d1From = 'report'; P.change = null; P.d1.notSent = false; go('decision'); },
     'request-again'() { P.change = null; P.d1.notSent = false; P.d1From = 'not-now'; go('decision'); },
     /* Home */
     pf(arg) { S.T.pf = arg; schedule(); },
