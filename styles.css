@@ -344,8 +344,11 @@ select.input {
 .who-other { margin-top: 64px; max-width: 40em; }
 .who-other p { margin-top: 8px; }
 .who-layout { display: grid; grid-template-columns: minmax(0, 1fr) max-content; column-gap: 40px; align-items: start; }
-.who-actions { position: sticky; top: 24px; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.who-actions { position: sticky; top: 24px; }
 .who-bar-cluster { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
+/* Not now and what it means are one group, set apart from the two actions above. The note never widens the column. */
+.who-later { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.who-bar-note { width: 0; min-width: 100%; }
 .who-actions .btn { width: 100%; white-space: normal; height: auto; min-height: 48px; padding: 12px 24px; text-align: center; }
 
 /* Choose who to contact (derived from the pick rows) */
@@ -558,6 +561,8 @@ select.input {
   .rec-sec .sbody { padding-left: 0; }
   .band .btn { white-space: normal; height: auto; min-height: 48px; padding-top: 12px; padding-bottom: 12px; text-align: center; }
   .next .btn { white-space: normal; height: auto; min-height: 48px; padding: 12px 24px; text-align: center; }
+  /* Long labels: one line where they fit, two even lines where they do not. */
+  .band .btn, .next .btn, .who-actions .btn { padding-left: 16px; padding-right: 16px; text-wrap: balance; }
   .who-layout { grid-template-columns: 1fr; }
   .who-actions { position: static; order: -1; width: 100%; margin-bottom: 40px; }
 }

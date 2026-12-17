@@ -574,7 +574,7 @@
         <section class="who-means questions"><h2 class="h2">What this means for your practice</h2><ol>${means.map((t, i) => `<li><span>${i + 1}</span>${esc(t)}</li>`).join('')}</ol></section>
         ${tiers}
         <section class="who-other"><h3 class="h3">Your practice can contact these clinics itself</h3><p>Your practice can get in touch with these referrer clinics without Referral Health. That contacting stays with your practice, unless you later ask Referral Health to re-engage them.</p></section>
-        </div><div class="who-actions"><div class="who-bar-cluster">${btn('primary', 'Ask a person from Referral Health to call', 'who-ask')}${btn('outline', 'Your practice will contact them', 'who-self', { id: 'who-self' })}${btn('outline', 'Not now', 'not-now', { id: 'who-later' })}</div><p class="small muted who-bar-note">Nobody from Referral Health will contact your practice.</p></div></div>${footer()}</div>`;
+        </div><div class="who-actions"><div class="who-bar-cluster">${btn('primary', 'Ask a person from Referral Health to call', 'who-ask')}${btn('outline', 'Your practice will contact them', 'who-self', { id: 'who-self' })}<div class="who-later">${btn('outline', 'Not now', 'not-now', { id: 'who-later', describedby: 'who-later-note' })}<p class="small muted who-bar-note" id="who-later-note">If you choose Not now, nobody from Referral Health will contact your practice.</p></div></div></div></div>${footer()}</div>`;
   }
   function viewSelf() {
     const r = rep(); if (!r) { go('p1'); return ''; }
