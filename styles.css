@@ -328,9 +328,11 @@ select.input {
 .slice-quiet .link { min-height: 44px; }
 .pick-next { align-items: flex-start; }
 .pick-next .next-side { align-items: stretch; width: fit-content; max-width: 100%; }
+.pick-next .pick-count { width: 0; min-width: 100%; margin-bottom: 16px; }
 .pick-next .pick-mail { width: 0; min-width: 100%; margin-top: 16px; }
 .pick-next .mail, .pick-next .mail-form, .pick-next .mail-sent { width: 100%; max-width: 100%; }
-.pick-next .mail .help { overflow-wrap: anywhere; }
+.pick-next .mail-lead { overflow-wrap: anywhere; }
+.mail-lead { margin: 0 0 16px; }
 .who-lead { margin-top: 40px; max-width: 40em; }
 .who-lead p { margin-top: 8px; }
 .who-means { margin-top: 40px; }
@@ -341,13 +343,10 @@ select.input {
 .tier-row { padding: 16px 0; border-bottom: 1px solid var(--rule); font-size: 16px; font-weight: 400; }
 .who-other { margin-top: 64px; max-width: 40em; }
 .who-other p { margin-top: 8px; }
-.who-bar {
-  margin-top: 96px; padding: 24px 0; border-top: 1px solid var(--rule);
-  display: flex; justify-content: flex-end;
-}
-.who-bar-inner { display: flex; flex-direction: column; align-items: stretch; max-width: 100%; }
-.who-bar-cluster { display: flex; justify-content: flex-end; align-items: center; gap: 16px; flex-wrap: wrap; }
-.who-bar-note { margin-top: 8px; }
+.who-layout { display: grid; grid-template-columns: minmax(0, 1fr) max-content; column-gap: 40px; align-items: start; }
+.who-actions { position: sticky; top: 24px; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.who-bar-cluster { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
+.who-actions .btn { width: 100%; white-space: normal; height: auto; min-height: 48px; padding: 12px 24px; text-align: center; }
 
 /* Choose who to contact (derived from the pick rows) */
 .choose-row { display: grid; grid-template-columns: 44px 1fr 160px 152px; gap: 16px var(--gutter); align-items: center; padding: 12px 0; border-bottom: 1px solid var(--rule); }
@@ -439,6 +438,7 @@ select.input {
   margin-top: 96px; padding: 24px 0; border-top: 1px solid var(--rule);
   display: flex; justify-content: space-between; align-items: center; gap: 24px;
 }
+.next.pick-next { justify-content: flex-end; align-items: flex-start; }
 .next > div:first-child { min-width: 0; }
 .next-act { display: flex; gap: 16px 24px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .next-side { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; }
@@ -558,13 +558,8 @@ select.input {
   .rec-sec .sbody { padding-left: 0; }
   .band .btn { white-space: normal; height: auto; min-height: 48px; padding-top: 12px; padding-bottom: 12px; text-align: center; }
   .next .btn { white-space: normal; height: auto; min-height: 48px; padding: 12px 24px; text-align: center; }
-  .who-bar { justify-content: stretch; }
-  .who-bar-inner { width: 100%; }
-  .who-bar-cluster { flex-direction: column; align-items: stretch; gap: 16px; }
-  .who-bar-cluster .btn { width: 100%; white-space: normal; height: auto; min-height: 48px; padding: 12px 24px; text-align: center; }
-  .who-bar-cluster [data-act="who-ask"] { order: 1; }
-  .who-bar-cluster [data-act="who-self"] { order: 2; }
-  .who-bar-cluster [data-act="not-now"] { order: 3; }
+  .who-layout { grid-template-columns: 1fr; }
+  .who-actions { position: static; order: -1; width: 100%; margin-bottom: 40px; }
 }
 
 /* Report table below 600: name and change on one line, months as a quiet line under it */

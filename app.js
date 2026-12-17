@@ -479,7 +479,7 @@
     const c = P.copy;
     if (!c.open && c.sent) { protoNote = W.noEmail; return `<div class="mail mail-sent" role="status"><p>Link sent to ${esc(c.sent)}.</p><p class="mt8">${link('Send again', 'copy-again')}</p></div>`; }
     if (!c.open) return `<div class="mail-opener">${o.opener === 'primary' ? btn('primary', 'Email my report', 'copy-open') : link('Email my report', 'copy-open')}</div>`;
-    return `<form class="mail mail-form" data-form="copy" novalidate><div class="field"><label for="copy-email">Email</label><input class="input${c.err ? ' bad' : ''}" id="copy-email" type="email" autocomplete="email" data-bind="P.copy.email" value="${esc(c.email)}" aria-describedby="copy-help${c.err ? ' copy-err' : ''}" ${c.err ? 'aria-invalid="true"' : ''}>${c.err ? `<p class="err" id="copy-err">${esc(c.err)}</p>` : ''}<p class="help" id="copy-help">${esc(mailHelp())}</p></div><div class="form-end">${btn(o.send === 'primary' ? 'primary' : 'outline', 'Send the link', null, { type: 'submit' })}${link('Cancel', 'copy-cancel')}</div></form>`;
+    return `<form class="mail mail-form" data-form="copy" novalidate><p class="mail-lead" id="copy-help">${esc(mailHelp())}</p><input class="input${c.err ? ' bad' : ''}" id="copy-email" type="email" autocomplete="email" placeholder="Email" data-bind="P.copy.email" value="${esc(c.email)}" aria-labelledby="copy-help"${c.err ? ' aria-describedby="copy-err" aria-invalid="true"' : ''}>${c.err ? `<p class="err" id="copy-err">${esc(c.err)}</p>` : ''}<div class="form-end">${btn(o.send === 'primary' ? 'primary' : 'outline', 'Send the link', null, { type: 'submit' })}${link('Cancel', 'copy-cancel')}</div></form>`;
   }
   /* ---------- R1 Report (step 2) ---------- */
   function viewReport() {
@@ -560,7 +560,7 @@
     const mail = mailPattern({ opener: 'link', send: 'outline' });
     return band({ screen: 'choose', title: 'Pick referrer clinics', line: 'This is your first pick, and yours to choose.', back })
       + `<div class="wrap page"><p class="intro">Your practice can contact these referrer clinics itself. If you want Referral Health to re-engage them, a person from Referral Health calls first. Nothing goes to a referrer from Referral Health until your first pick is confirmed on that call.</p>${list}${disc}
-        <div class="next pick-next"><div>${lead}${fail}</div><div class="next-side"><div class="next-act">${primary}</div><div class="pick-mail">${mail}</div></div></div>${footer()}</div>`;
+        <div class="next pick-next"><div class="next-side"><div class="pick-count">${lead}${fail}</div><div class="next-act">${primary}</div><div class="pick-mail">${mail}</div></div></div>${footer()}</div>`;
   }
   function viewWho() {
     const r = rep(); if (!r) { go('p1'); return ''; }
@@ -569,12 +569,12 @@
     const tiers = r.quiet.length ? `<section class="who-tiers"><h3 class="h3">If you want Referral Health to go further</h3><p class="caption muted">There are three, each adding to the one before. You do not need to choose one now. A person from Referral Health can talk them through on the call.</p>
       <div class="tier-list"><p class="tier-row">The report, plus marketing and promotion on socials</p><p class="tier-row">That, plus a newsletter</p><p class="tier-row">That, plus site visits by a consultant</p></div></section>` : '';
     return band({ screen: 'who', title: 'Referral Health can re-engage these referrers', line: 'Your first pick is still yours to change.', back: ['Pick referrer clinics', 'choose'] })
-      + `<div class="wrap page">${fpLockup(true)}
+      + `<div class="wrap page"><div class="who-layout"><div class="who-story">${fpLockup(true)}
         <section class="who-lead"><h2 class="h2">Referral Health does the re-engagement</h2><p>Referral Health gets back in touch with the referrer clinics you picked. Your practice does not have to do that work alone.</p></section>
         <section class="who-means questions"><h2 class="h2">What this means for your practice</h2><ol>${means.map((t, i) => `<li><span>${i + 1}</span>${esc(t)}</li>`).join('')}</ol></section>
         ${tiers}
         <section class="who-other"><h3 class="h3">Your practice can contact these clinics itself</h3><p>Your practice can get in touch with these referrer clinics without Referral Health. That contacting stays with your practice, unless you later ask Referral Health to re-engage them.</p></section>
-        <div class="who-bar"><div class="who-bar-inner"><div class="who-bar-cluster">${btn('outline', 'Not now', 'not-now', { id: 'who-later' })}${btn('outline', 'Your practice will contact them', 'who-self', { id: 'who-self' })}${btn('primary', 'Ask a person from Referral Health to call', 'who-ask')}</div><p class="small muted who-bar-note">Nobody from Referral Health will contact your practice.</p></div></div>${footer()}</div>`;
+        </div><div class="who-actions"><div class="who-bar-cluster">${btn('primary', 'Ask a person from Referral Health to call', 'who-ask')}${btn('outline', 'Your practice will contact them', 'who-self', { id: 'who-self' })}${btn('outline', 'Not now', 'not-now', { id: 'who-later' })}</div><p class="small muted who-bar-note">Nobody from Referral Health will contact your practice.</p></div></div>${footer()}</div>`;
   }
   function viewSelf() {
     const r = rep(); if (!r) { go('p1'); return ''; }
