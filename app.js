@@ -558,11 +558,9 @@
       ? (P.pickReturn === 'who' ? ['Get back in touch', 'who'] : P.pickReturn === 'decision' ? ['A call from a person from Referral Health', 'decision'] : P.ending === 'd2' ? ['Your call from Referral Health', 'received'] : P.ending === 'self' ? ['Your practice will contact them', 'will-contact'] : ['Your report and first pick', 'not-now'])
       : ['Your report', 'report'];
     const mail = mailPattern({ opener: 'link', send: 'outline' });
-    const opener = !P.copy.sent && !P.copy.open ? mail : '';
-    const under = P.copy.open || P.copy.sent ? mail : '';
     return band({ screen: 'choose', title: 'Pick referrer clinics', line: 'This is your first pick, and yours to choose.', back })
       + `<div class="wrap page"><p class="intro">Your practice can contact these referrer clinics itself. If you want Referral Health to re-engage them, a person from Referral Health calls first. Nothing goes to a referrer from Referral Health until your first pick is confirmed on that call.</p>${list}${disc}
-        <div class="next pick-next"><div>${lead}${fail}</div><div class="next-side"><div class="next-act">${opener}${primary}</div>${under}</div></div>${footer()}</div>`;
+        <div class="next pick-next"><div>${lead}${fail}</div><div class="next-side"><div class="next-act">${primary}</div><div class="pick-mail">${mail}</div></div></div>${footer()}</div>`;
   }
   function viewWho() {
     const r = rep(); if (!r) { go('p1'); return ''; }

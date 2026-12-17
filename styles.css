@@ -326,9 +326,11 @@ select.input {
 .mail .link, .mail-opener, .mail-opener .link { min-height: 44px; display: inline-flex; align-items: center; }
 .mail-sent .link { min-height: 44px; }
 .slice-quiet .link { min-height: 44px; }
-.pick-next .next-side .mail, .pick-next .next-side .mail-sent { margin-top: 16px; }
-.pick-next .next-side:has(.mail) { width: min(560px, 100%); }
-.pick-next:has(.mail) { align-items: flex-start; }
+.pick-next { align-items: flex-start; }
+.pick-next .next-side { align-items: stretch; width: fit-content; max-width: 100%; }
+.pick-next .pick-mail { width: 0; min-width: 100%; margin-top: 16px; }
+.pick-next .mail, .pick-next .mail-form, .pick-next .mail-sent { width: 100%; max-width: 100%; }
+.pick-next .mail .help { overflow-wrap: anywhere; }
 .who-lead { margin-top: 40px; max-width: 40em; }
 .who-lead p { margin-top: 8px; }
 .who-means { margin-top: 40px; }
@@ -538,9 +540,9 @@ select.input {
   .next { flex-direction: column; align-items: flex-start; }
   .next-act { justify-content: flex-start; }
   .next-side { align-items: stretch; width: 100%; }
+  .pick-next .next-side { width: 100%; }
   .pick-next .next-act { flex-direction: column; align-items: stretch; width: 100%; }
-  .pick-next .next-act .btn { width: 100%; order: 1; }
-  .pick-next .mail-opener, .pick-next [data-act="copy-open"] { order: 2; align-self: flex-start; }
+  .pick-next .next-act .btn { width: 100%; }
   .mail .form-end { flex-direction: column; align-items: stretch; }
   .mail .form-end .btn { width: 100%; min-height: 48px; white-space: normal; height: auto; padding: 12px 24px; }
   .mail .form-end .link { align-self: flex-start; }
