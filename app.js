@@ -562,7 +562,7 @@
       : ['Your report', 'report'];
     const mail = mailPattern({ opener: 'link', send: 'outline' });
     return band({ screen: 'choose', title: 'Pick referrer clinics', line: 'This is your first pick, and yours to choose.', back })
-      + `<div class="wrap page"><p class="intro">Your practice can contact these referrer clinics itself. If you want Referral Health to re-engage them, a person from Referral Health calls first. Nothing goes to a referrer from Referral Health until your first pick is confirmed on that call.</p>${list}${disc}
+      + `<div class="wrap page"><p class="intro">Your practice can contact these referrer clinics itself. Referral Health can re-engage them as part of a paid plan, and a person from Referral Health calls you first. Nothing goes to a referrer from Referral Health until your first pick is confirmed on that call.</p>${list}${disc}
         <div class="next pick-next"><div class="next-side"><div class="pick-count">${lead}${fail}</div><div class="next-act">${primary}</div><div class="pick-mail">${mail}</div></div></div>${footer()}</div>`;
   }
   function viewWho() {
@@ -570,9 +570,9 @@
     if (active()) return toReceived();
     if (!pickCount()) { go('choose'); return ''; }
     const means = ['A person from Referral Health calls you within one business day.', 'On the call, you confirm or change your first pick.', 'Nothing goes to a referrer from Referral Health until that pick is confirmed.'];
-    const tiers = r.quiet.length ? `<section class="who-tiers"><h3 class="h3">If you want Referral Health to go further</h3><p class="caption muted">There are three, each adding to the one before. You do not need to choose one now. A person from Referral Health can talk them through on the call.</p>
+    const tiers = r.quiet.length ? `<section class="who-tiers"><h3 class="h3">The three paid plans</h3><p class="caption muted">Each plan adds to the one before. A person from Referral Health can talk them through on the call.</p>
       <div class="tier-list"><p class="tier-row">The report, plus marketing and promotion on socials</p><p class="tier-row">That, plus a newsletter</p><p class="tier-row">That, plus site visits by a consultant</p></div></section>` : '';
-    return band({ screen: 'who', title: 'Referral Health can re-engage these referrers', line: 'Your first pick is still yours to change.', back: ['Pick referrer clinics', 'choose'] })
+    return band({ screen: 'who', title: 'Referral Health can re-engage these referrers', line: 'Re-engaging them is part of a paid plan. Asking for a call does not sign you up for one.', back: ['Pick referrer clinics', 'choose'] })
       + `<div class="wrap page"><div class="who-layout"><div class="who-story">${fpLockup(true)}
         <section class="who-lead"><h2 class="h2">Referral Health does the re-engagement</h2><p>Referral Health gets back in touch with the referrer clinics you picked. Your practice does not have to do that work alone.</p></section>
         <section class="who-means questions"><h2 class="h2">What this means for your practice</h2><ol>${means.map((t, i) => `<li><span>${i + 1}</span>${esc(t)}</li>`).join('')}</ol></section>
@@ -589,7 +589,7 @@
         <p class="muted mt8">To come back, open this page on this device. From anywhere else, use the link Referral Health emails you.</p>
         ${s.n ? `<div class="mt40">${fpLockup(false)}</div>` : ''}
         <div class="mt40 self-mail">${mailPattern({ opener: 'primary', send: 'primary' })}</div>
-        <p class="inline mt40 slice-quiet">${link('View my report', 'go', 'report')}${link('Change my first pick', 'change-pick')}${link('Have Referral Health re-engage them', 'ask-later')}</p>${footer()}</div>`;
+        <p class="inline mt40 slice-quiet">${link('View my report', 'go', 'report')}${link('Change my first pick', 'change-pick')}${link('Ask for a call from a person from Referral Health', 'ask-later')}</p>${footer()}</div>`;
   }
   /* ---------- D1 Request a call (step 4) ---------- */
   function timeline(stages) { return `<div class="questions"><h3>What happens next</h3><ol>${stages.map((t, i) => `<li><span>${i + 1}</span>${esc(t)}</li>`).join('')}</ol></div>`; }
@@ -604,7 +604,7 @@
     if (!d.contact && !d.contactFilled && P.copy.sent) { d.contact = P.copy.sent; d.contactFilled = true; }
     const stages = talkOnly
       ? ['A person from Referral Health gets in touch within one business day of your request.', 'On the call, you talk through your report.', 'Afterwards, a written summary arrives by email.']
-      : ['A person from Referral Health gets in touch within one business day of your request.', 'On the call, you confirm or change your first pick and what one referral is worth to your practice. Nothing goes to a referrer from Referral Health until that pick is confirmed.', 'You can talk through three kinds of further help: marketing and promotion on socials; that plus a newsletter; that plus site visits by a consultant. You do not need to choose one on this call unless you want to.', 'Afterwards, a written summary with the estimate arrives by email.'];
+      : ['A person from Referral Health gets in touch within one business day of your request.', 'On the call, you confirm or change your first pick and what one referral is worth to your practice. Nothing goes to a referrer from Referral Health until that pick is confirmed.', 'You can talk through the three paid plans: marketing and promotion on socials; that plus a newsletter; that plus site visits by a consultant. Referral Health contacts referrer clinics only as part of a plan. You do not need to choose one on this call.', 'Afterwards, a written summary with the estimate arrives by email.'];
     // Kept outside the request form, so the emailed-link form is never nested inside it.
     const notSent = d.notSent ? `<div class="alert" role="alert"><p class="a1 err">Request not sent</p><p>We could not send your request. Your details and first pick are still here. Try again.</p>${d.fails >= 2 ? `<p>${pickCount() ? 'Still not sending. Email your report and first pick so they are not lost.' : 'Still not sending. Email your report so it is not lost.'}</p><div class="mt16">${mailPattern({ opener: 'link', send: 'outline' })}</div>` : ''}</div>` : '';
     const updated = changeMode && P.updateLine ? `<p class="status" role="status">${esc(P.updateLine)}</p>` : '';
@@ -634,7 +634,7 @@
     const talkOnly = nobody && !pickCount();
     const stages = talkOnly
       ? [`A person from Referral Health gets in touch within one business day, on ${req.contact}.`, 'On the call, you talk through your report.', 'Afterwards, a written summary arrives by email.']
-      : [`A person from Referral Health gets in touch within one business day, on ${req.contact}.`, 'On the call, you confirm or change your first pick and what one referral is worth to your practice. Nothing goes to a referrer from Referral Health until that pick is confirmed.', 'You can talk through the three kinds of further help, if you want.', 'Afterwards, the person you spoke to emails you a written summary with the estimate.'];
+      : [`A person from Referral Health gets in touch within one business day, on ${req.contact}.`, 'On the call, you confirm or change your first pick and what one referral is worth to your practice. Nothing goes to a referrer from Referral Health until that pick is confirmed.', 'You can talk through the three paid plans. Referral Health contacts referrer clinics only as part of one. You do not need to choose on this call.', 'Afterwards, the person you spoke to emails you a written summary with the estimate.'];
     return band({ screen: 'received', title: 'You’re done. A person from Referral Health will call you.', line: 'There is nothing more to do. You can close this page.' })
       + `<div class="wrap page">${P.updateLine ? `<p class="status" role="status">${esc(P.updateLine)}</p>` : ''}<div class="split-even"><div>${timeline(stages)}</div>
       <div>${pickCount() ? fpLockup(false) : ''}<p${pickCount() ? ' class="mt24"' : ''}>Nothing goes to a referrer from Referral Health, and nobody visits, until the shortlist is confirmed and you say so.</p>
