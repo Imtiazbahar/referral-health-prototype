@@ -5,7 +5,7 @@
   const K = D.peter.kellaway, E = K.email;
   const app = document.getElementById('app');
   document.documentElement.lang = 'en-AU';
-  const KEY = 'rh-prototype-state-v2';
+  const KEY = 'rh-prototype-state-v3';
   let S, P, T;
   function sync() { P = S.P; T = S.T; }
 
@@ -37,6 +37,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const chg = (m) => { const d = m[2] - m[0]; return d < 0 ? '−' + (-d) : d > 0 ? '+' + d : '0'; };
   const money = (n) => '$' + Number(n).toLocaleString('en-AU', { maximumFractionDigits: 0 });
+  const EST_DEFAULT = 200, EST_MAX = 99999;
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
   const isPhone = (v) => /^[+()\d\s-]{8,}$/.test(v.trim()) && v.replace(/\D/g, '').length >= 8;
@@ -53,7 +54,9 @@
       p1b: { cols: ['B', 'A', 'C', 'D'], noClinic: false, pairs: [true] },
       ds: null, picks: null, open: {}, popen: {}, grp: {}, cOpen: false, cFilter: '', copy: { open: false, email: '', err: '', sent: '' },
       d1: { name: '', practice: '', contact: '', someone: false, otherName: '', otherContact: '', best: '', errs: {}, sending: false, notSent: false, fails: 0 },
-      request: null, ending: null, cancelledLine: false, updateLine: '', change: null, confirmCancel: false, fromNobody: false, replaceOpen: false
+      request: null, ending: null, cancelledLine: false, updateLine: '', change: null, confirmCancel: false, fromNobody: false, replaceOpen: false,
+      who: '', pickReturn: null, d1From: null,
+      value: EST_DEFAULT, valueText: null, valueErr: ''
     };
   }
   function freshTeam() {
@@ -156,9 +159,9 @@
 
   /* ---------- Small render helpers (visual system: reset-proof, decision 24) ---------- */
   const attrs = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== false).map(([k, v]) => (v === true ? k : `${k}="${esc(v)}"`)).join(' ');
-  // One primary per screen: the blue pill on paper, the white pill on the band (onInk). Anything secondary is a quiet link.
+  // One primary per screen: the blue pill on paper, the white pill on the band (onInk). Outline is the named who-screen secondary. Anything else secondary is a quiet link.
   function btn(kind, label, act, o = {}) {
-    const cls = kind === 'primary' ? `btn ${o.onInk ? 'btn-on-ink' : 'btn-primary'}${o.busy ? ' busy' : ''}` : 'link';
+    const cls = kind === 'primary' ? `btn ${o.onInk ? 'btn-on-ink' : 'btn-primary'}${o.busy ? ' busy' : ''}` : kind === 'outline' ? 'btn btn-outline' : 'link';
     return `<button ${attrs({ type: o.type || 'button', class: cls, 'data-act': act, 'data-arg': o.arg, id: o.id, 'aria-disabled': o.disabled ? 'true' : undefined, 'aria-describedby': o.describedby })}>${esc(label)}</button>`;
   }
   const link = (label, act, arg, extra = '') => `<button type="button" class="link${extra ? ' ' + extra : ''}" data-act="${act}"${arg != null ? ` data-arg="${esc(arg)}"` : ''}>${esc(label)}</button>`;
@@ -214,6 +217,62 @@
     const groups = [[`Sent none in ${MN[2]}`, r.sentNone], ['Sending fewer', r.fewer]].filter(([, l]) => l.length);
     return `<div class="q-table"><div class="q-row q-head"><p>Clinic</p><p class="n">${MN[0]}</p><p class="n">${MN[1]}</p><p class="n">${MN[2]}</p><p class="n">Change</p></div>${groups.map(([h, l]) => `<p class="q-group">${esc(h)}</p>${l.map((c) => clinicRow(c, ctx)).join('')}`).join('')}</div>`;
   }
+  // Lost earnings estimate (decision 26): count × one figure per referral, $200 unless the practice gives its own.
+  const estValue = () => (P.value > 0 ? P.value : EST_DEFAULT);
+  const fmtValue = (n) => Number(n).toLocaleString('en-AU', { maximumFractionDigits: 0 });
+  function parseValue(v) {
+    const s = String(v == null ? '' : v).replace(/\s+/g, '').replace(/^\$/, '').replace(/,/g, '').replace(/\.00$/, '');
+    if (s === '') return { err: 'empty' };
+    if (/^\d*\.\d+$/.test(s)) return { err: 'cents' };
+    if (!/^\d+$/.test(s)) return { err: 'number' };
+    const n = parseInt(s, 10);
+    if (n < 1) return { err: 'zero' };
+    if (n > EST_MAX) return { err: 'max' };
+    return { n };
+  }
+  const EST_ERR = { empty: 'Enter an amount in dollars, like 350.', zero: 'Enter an amount above $0.', number: 'Enter a number of dollars, like 350.', cents: 'Enter whole dollars only, like 350.', max: `Enter an amount up to ${money(EST_MAX)}.` };
+  // The field shows what she typed until she leaves it; otherwise the stored figure.
+  const estText = () => (P.valueText != null ? P.valueText : fmtValue(estValue()));
+  const estValid = () => !parseValue(estText()).err;
+  const estShown = () => { const r = rep(); return r && estValid() ? r.count * estValue() : null; };
+  const estShowReset = () => parseValue(estText()).n !== EST_DEFAULT;
+  const estReset = () => link(`Back to ${money(EST_DEFAULT)}`, 'est-reset');
+  const estFig = (r) => (estValid() ? `<span class="num">${money(r.count * estValue())}</span>` : '<span class="num est-none" aria-hidden="true">$–</span>');
+  const estLine = (r) => (estValid()
+    ? `What ${r.count} ${r.count === 1 ? 'fewer referral' : 'fewer referrals'} in one month may be worth to your practice, using ${estValue() === EST_DEFAULT ? 'Referral Health’s average' : 'your own figure'}.`
+    : P.valueErr ? '' : 'Type whole dollars to see the estimate.');
+  function estimate(r) {
+    if (!r.quiet.length) return '';
+    const valid = estValid(), err = P.valueErr;
+    const add = r.ds.kind === 'missing' ? ` The ${MN[2]} caution above applies here too.` : r.ds.source === 'typed' ? ` It covers only the ${r.clinics.length} clinics you typed in.` : '';
+    const input = `<input ${attrs({ id: 'est-value', type: 'text', inputmode: 'numeric', autocomplete: 'off', value: estText(), 'aria-label': 'Dollars a referral', 'aria-describedby': err ? 'est-err' : 'est-src', 'aria-invalid': err ? 'true' : undefined })}>`;
+    return `<div class="est" id="est"><div class="est-fig"><span id="est-fig">${estFig(r)}</span><span class="est-at">at <label class="est-val"><span class="cur" aria-hidden="true">$</span>${input}</label> a referral</span><span id="est-rs">${estShowReset() ? estReset() : ''}</span></div>`
+      + `${err ? `<p class="err est-err" id="est-err">${esc(err)}</p>` : ''}<p class="est-line" id="est-src">${esc(estLine(r))}</p><p class="est-note" id="est-note"${valid ? '' : ' hidden'}>An estimate, not a promise.${esc(add)}</p></div>`;
+  }
+  // Only the estimate unit changes, so the field keeps its focus and caret. Nodes are kept, not rebuilt, so a press on "Back to $200" survives the blur before it.
+  function estPatch() {
+    const r = rep(), fig = document.getElementById('est-fig'), input = document.getElementById('est-value'); if (!r || !fig || !input) return;
+    const valid = estValid(), err = P.valueErr;
+    fig.innerHTML = estFig(r);
+    document.getElementById('est-src').textContent = estLine(r);
+    document.getElementById('est-note').hidden = !valid;
+    const slot = document.getElementById('est-rs'), rs = slot.querySelector('[data-act="est-reset"]');
+    if (estShowReset() && !rs) slot.innerHTML = estReset(); else if (!estShowReset() && rs) rs.remove();
+    let msg = document.getElementById('est-err');
+    if (err && !msg) { input.closest('.est-fig').insertAdjacentHTML('afterend', '<p class="err est-err" id="est-err"></p>'); msg = document.getElementById('est-err'); }
+    if (msg) { if (err) msg.textContent = err; else msg.remove(); }
+    if (err) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+    input.setAttribute('aria-describedby', err ? 'est-err' : 'est-src');
+  }
+  // One polite live region, outside the re-rendered app, so announcements survive a render.
+  const live = document.createElement('p'); live.className = 'sr'; live.id = 'est-live'; live.setAttribute('aria-live', 'polite'); document.body.appendChild(live);
+  function say(text) { live.textContent = ''; setTimeout(() => { live.textContent = text; }, 50); }
+  let estSaid = null, estTimer = null;
+  function estSay() {
+    clearTimeout(estTimer);
+    const y = estShown(); if (y == null || y === estSaid) return;
+    estSaid = y; say(`Estimate updated: ${money(y)} for one month, at ${money(estValue())} a referral.`);
+  }
   // The finding (proof, report screen): one figure, its sentence, and the two months as bars.
   function finding(r, caution, extra) {
     const typed = r.ds.source === 'typed';
@@ -225,7 +284,7 @@
     const sentence = typed ? `in ${MN[2]} than in ${MN[0]}, from ${r.quiet.length} of the ${r.clinics.length} clinics you entered.` : `in ${MN[2]} than in ${MN[0]}, from the ${r.quiet.length} clinics that have gone quiet.`;
     const mx = Math.max(1, r.bars[0], r.bars[1]);
     const notes = ['A count from two past months. It does not say what next month will be.', typed ? '' : `All referrals to your practice: ${r.all[0]} in ${MN[0]}, ${r.all[2]} in ${MN[2]}.`, r.ds.kind === 'missing' ? `This may be overstated, because ${MN[2]} looks like it is missing a file.` : ''].filter(Boolean);
-    return `<div class="finding"><div><div class="fig"><span class="figure">${r.count}</span><span class="h2">${r.count === 1 ? 'fewer referral' : 'fewer referrals'}</span></div><p class="sentence">${esc(sentence)}</p>${caution ? `<p class="caution">${esc(caution)}</p>` : ''}${extra || ''}</div>
+    return `<div class="finding"><div><div class="fig"><span class="figure">${r.count}</span><span class="h2">${r.count === 1 ? 'fewer referral' : 'fewer referrals'}</span></div><p class="sentence">${esc(sentence)}</p>${caution ? `<p class="caution">${esc(caution)}</p>` : ''}${extra || ''}${estimate(r)}</div>
       <div class="bars" aria-label="Referrals from the ${r.quiet.length} quiet clinics">${[0, 1].map((i) => `<div class="bar-row"><div class="lab"><span>${MN[i ? 2 : 0]}</span><span>${r.bars[i]} referrals</span></div><div class="bar-fill${i ? ' now' : ''}" style="width:${(100 * r.bars[i]) / mx}%"></div></div>`).join('')}${notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}</div></div>`;
   }
   // "Report, as the practice saw it" on a practice page (proof): figure, first pick, the month table folded.
@@ -235,10 +294,10 @@
     const head = inFold ? `<p class="small muted">${esc(range)}</p>` : `<h2 class="h2">Report, as the practice saw it</h2><p class="small muted mt8">${esc(range)}</p>`;
     const open = (inner) => (inFold ? `<div id="seen">${inner}</div>` : `<section class="seen" id="seen">${inner}</section>`);
     if (!r.quiet.length) return open(`${head}<p class="mt24">Nobody gone quiet. No drop to value.</p>`);
-    const sentence = ds.source === 'typed' ? `in ${MN[2]} than in ${MN[0]}, from ${r.quiet.length} of the ${r.clinics.length} clinics you entered.` : `in ${MN[2]} than in ${MN[0]}, from the ${r.quiet.length} clinics that have gone quiet.`;
+    const sentence = ds.source === 'typed' ? `in ${MN[2]} than in ${MN[0]}, from ${r.quiet.length} of the ${r.clinics.length} clinics the practice entered.` : `in ${MN[2]} than in ${MN[0]}, from the ${r.quiet.length} clinics that have gone quiet.`;
     const row = (c, off) => { const st = pickState(picks, c); const w = Math.max(0, Math.min(100, (c.drop / r.maxDrop) * 100)); return `<div class="pick-row${off ? ' not' : ''}"><div><p>${esc(c.name)}</p>${c.people.length ? `<p class="small${off ? '' : ' muted'}">${st === 'some' ? someOf(picks, c) : plural(c.people.length, 'person', 'people')}</p>` : ''}</div><div class="bar" aria-hidden="true"><i style="width:${w}%"></i></div><p class="chg">${c.drop > 0 ? `${c.drop} fewer` : chg(c.m)}</p></div>`; };
     const off = r.quiet.filter((c) => pickState(picks, c) === 'off');
-    return open(`${head}<div class="seen-figure"><span class="num">${r.count}</span><span>${r.count === 1 ? 'fewer referral' : 'fewer referrals'}</span></div><p class="small muted mt8">${esc(sentence)}</p>
+    return open(`${head}<div class="seen-figure"><span class="num">${r.count}</span><span>${r.count === 1 ? 'fewer referral' : 'fewer referrals'}</span></div><p class="small muted mt8">${esc(sentence)}</p><p class="mt16">${esc(prValueLine(pr, r.count))}</p>
       <div class="pick"><h3>First pick · ${s.n ? `${plural(s.n, 'clinic', 'clinics')}, ${plural(s.people, 'person', 'people')}` : 'none'}</h3>${s.n ? `<div class="list">${s.clinics.map((c) => row(c, false)).join('')}</div>` : ''}${off.length ? `<p class="pick-sub">Not picked</p><div class="list">${off.map((c) => row(c, true)).join('')}</div>` : ''}</div>
       <ul class="fold">${foldItem('Clinic by month', 'ref', 'months', !!pr.refs.months, () => reportTable(r, { open: S.T.kopen || {}, openAct: 'kopen' }))}</ul>`);
   }
@@ -251,7 +310,7 @@
   /* =====================================================================
      PRACTICE SIDE (leak-check-3-month-flow.md rev 4.1, screen-words pass 2b)
      ===================================================================== */
-  const STEP_NAMES = ['Add your numbers', 'See who has gone quiet', 'Choose who to contact', 'Request a call'];
+  const STEP_NAMES = ['Add your numbers', 'See who has gone quiet', 'Pick referrer clinics', 'Get back in touch'];
   const CASE_FILES = { clean: ['o8', 'g8', 'o9', 'g9', 'o10', 'g10'], missing: ['o8', 'g8', 'o9', 'g9', 'o10'], patient: ['o8', 'g8', 'o9', 'g9', 'o10'], unreadable: ['o8', 'g8', 'o9', 'g9', 'o10'], nobody: ['o8', 'g8', 'o9', 'g9', 'o10', 'g10'], typed: [] };
   const fileById = (id) => D.files.find((f) => f.id === id);
   const pickCount = () => (P.ds && P.picks ? pickSummary(compute(P.ds), P.picks).n : 0);
@@ -260,26 +319,33 @@
   function steps(screen) {
     const n = pickCount(), s3 = n > 0 ? 'done' : 'nn';
     if (P.ending && screen === 'choose') return ['done', 'done', 'cur', 'done'];
-    if (P.ending && (['report', 'received', 'not-now'].includes(screen) || (screen === 'decision' && P.change === 'request'))) return ['done', 'done', s3, 'done'];
+    if (P.ending && (['report', 'received', 'not-now', 'will-contact'].includes(screen) || (screen === 'decision' && P.change === 'request'))) return ['done', 'done', s3, 'done'];
     switch (screen) {
       case 'p1': case 'p1b': return ['cur', 'to', 'to', 'to'];
       case 'p2': return ['done', 'cur', 'to', 'to'];
       case 'p2-hand': return ['done', 'checking', 'to', 'to'];
       case 'report': { const r = rep(); return r && !r.quiet.length ? ['done', 'done', 'nn', 'nn'] : ['done', 'cur', 'to', 'to']; }
       case 'choose': return ['done', 'done', 'cur', 'to'];
-      case 'decision': return ['done', 'done', s3, 'cur'];
+      case 'who': case 'decision': return ['done', 'done', s3, 'cur'];
       default: return ['done', 'done', s3, 'done'];
     }
   }
   const STEP_ROUTE = ['p1', 'report', 'choose', null];
+  const endingRoute = () => (P.ending === 'd2' ? 'received' : P.ending === 'self' ? 'will-contact' : 'not-now');
+  function step4Name(done) {
+    if (done && P.ending === 'self') return 'Your practice will contact them';
+    if (done && P.ending === 'd2') return 'Call from Referral Health';
+    if (done && P.ending === 'n1') return 'No call for now';
+    return STEP_NAMES[3];
+  }
   function stepper(screen) {
     const st = steps(screen);
     return `<nav aria-label="Steps"><ol class="stepper">${st.map((s, i) => {
-      const name = i === 3 && P.ending === 'n1' && s === 'done' ? 'No call for now' : STEP_NAMES[i];
+      const name = i === 3 ? step4Name(s === 'done') : STEP_NAMES[i];
       const cur = s === 'cur' || s === 'checking';
       const word = s === 'done' ? 'done' : s === 'cur' ? 'current' : s === 'checking' ? 'being checked' : s === 'nn' ? 'not needed this time' : 'to come';
       const mark = s === 'done' ? ic('check') : s === 'nn' ? ic('minus') : String(i + 1);
-      const target = i === 3 ? (P.ending === 'n1' ? 'not-now' : 'received') : STEP_ROUTE[i];
+      const target = i === 3 ? (P.ending ? endingRoute() : 'who') : STEP_ROUTE[i];
       const label = s === 'done' ? `<button type="button" class="sl" data-act="step" data-arg="${target}"><span class="n" aria-hidden="true">${mark}</span><span class="lbl">${esc(name)}</span></button>` : `<span class="n" aria-hidden="true">${mark}</span><span class="sl lbl">${esc(name)}</span>`;
       const note = s === 'nn' ? '<span class="sn">· not needed this time</span>' : s === 'checking' ? '<span class="sn">· being checked</span>' : '';
       return `<li class="${s === 'done' ? 'done' : cur ? 'current' : ''}" aria-label="Step ${i + 1} of 4, ${esc(name)}, ${word}"${cur ? ' aria-current="step"' : ''}>${label}${note}</li>`;
@@ -288,7 +354,7 @@
   // Practice side band (proof, report screen): wordmark, stepper, then one point. A way back on a drill-in.
   function band(o) {
     const back = o.back ? `<a class="back" href="#${o.back[1]}" data-act="back" data-arg="${o.back[1]}">${ic('arrow-left')}${esc(o.back[0])}</a>` : '';
-    return `<header class="band"><div class="wrap"><div class="nav"><span class="wordmark">Referral Health</span></div>${stepper(o.screen)}
+    return `<header class="band"><div class="wrap"><div class="nav"><a class="wordmark" href="home/">Referral Health</a></div>${stepper(o.screen)}
       <div class="band-head tall"><div>${back}<h1 id="main-h" tabindex="-1" class="title">${esc(o.title)}</h1>${o.line ? `<p class="band-line">${esc(o.line)}</p>` : ''}</div></div></div></header>`;
   }
   /* ---------- P1 Add your numbers ---------- */
@@ -322,7 +388,7 @@
           ${P.handErr ? `<p class="err" id="hand-err">${esc(P.handErr)}</p>` : ''}<p class="help" id="hand-help">Used only to send you this report.</p></div>
         <p>${link('Not now, show my other options', 'close-hand')}</p></form>` : '';
     const withoutLine = P.without ? `<p class="mt8">Built without ${esc(problemFile())}. The report will say ${MN[2]} may be incomplete.</p>` : '';
-    const replaceLine = P.ds ? `<div class="alert"><p class="a1">New numbers start a new first pick. This report stays until the new one is built.</p>${P.request ? '<p class="muted">You have asked for a call, so Referral Health will get the new report as an update.</p>' : ''}</div>` : '';
+    const replaceLine = P.ds ? `<div class="alert"><p class="a1">New numbers start a new first pick. This report stays until the new one is built.</p>${P.request ? '<p class="muted">You have asked for a call from a person from Referral Health, so Referral Health will get the new report as an update.</p>' : ''}</div>` : '';
     const reason = blocker();
     let body;
     if (P.method === 'typed') body = viewTyped();
@@ -401,11 +467,19 @@
         <p class="inline mt40">${link('Change email', 'change-hand-email')}${link('Type the numbers in instead', 'hand-to-typed')}</p>
         ${P.handEdit ? `<form class="form mt40" data-form="hand-change" novalidate><div class="field"><label for="hand-email2">Email for your report link</label><div class="inline-field"><input class="input${P.handErr ? ' bad' : ''}" id="hand-email2" type="email" data-bind="P.handEmail" value="${esc(P.handEmail)}">${btn('primary', 'Send for checking', null, { type: 'submit' })}</div>${P.handErr ? `<p class="err">${esc(P.handErr)}</p>` : ''}<p class="help">Used only to send you this report.</p></div></form>` : ''}${footer()}</div>`;
   }
-  /* ---------- Email me a link (one reveal pattern, three uses) ---------- */
+  /* ---------- Email me a link (R1 nobody gone quiet, left unchanged) ---------- */
   function copyForm(help, primary) {
     const c = P.copy;
     if (c.sent) { protoNote = W.noEmail; return `<div role="status"><p>Link sent to ${esc(c.sent)}.</p><p class="mt8">${link('Send again', 'copy-again')}</p></div>`; }
     return `<form class="form" data-form="copy" novalidate><div class="field"><label for="copy-email">Email</label><div class="inline-field"><input class="input${c.err ? ' bad' : ''}" id="copy-email" type="email" autocomplete="email" data-bind="P.copy.email" value="${esc(c.email)}" aria-describedby="copy-help${c.err ? ' copy-err' : ''}" ${c.err ? 'aria-invalid="true"' : ''}>${btn(primary ? 'primary' : 'secondary', 'Send link', null, { type: 'submit' })}</div>${c.err ? `<p class="err" id="copy-err">${esc(c.err)}</p>` : ''}<p class="help" id="copy-help">${esc(help)}</p></div></form>`;
+  }
+  /* Post-report email pattern: opener, or the open form, or the sent state. Never those together. */
+  const mailHelp = () => (pickCount() ? 'We’ll email you a link to your report and first pick.' : 'We’ll email you a link to your report.');
+  function mailPattern(o) {
+    const c = P.copy;
+    if (!c.open && c.sent) { protoNote = W.noEmail; return `<div class="mail mail-sent" role="status"><p>Link sent to ${esc(c.sent)}.</p><p class="mt8">${link('Send again', 'copy-again')}</p></div>`; }
+    if (!c.open) return `<div class="mail-opener">${o.opener === 'primary' ? btn('primary', 'Email my report', 'copy-open') : link('Email my report', 'copy-open')}</div>`;
+    return `<form class="mail mail-form" data-form="copy" novalidate><div class="field"><label for="copy-email">Email</label><input class="input${c.err ? ' bad' : ''}" id="copy-email" type="email" autocomplete="email" data-bind="P.copy.email" value="${esc(c.email)}" aria-describedby="copy-help${c.err ? ' copy-err' : ''}" ${c.err ? 'aria-invalid="true"' : ''}>${c.err ? `<p class="err" id="copy-err">${esc(c.err)}</p>` : ''}<p class="help" id="copy-help">${esc(mailHelp())}</p></div><div class="form-end">${btn(o.send === 'primary' ? 'primary' : 'outline', 'Send the link', null, { type: 'submit' })}${link('Cancel', 'copy-cancel')}</div></form>`;
   }
   /* ---------- R1 Report (step 2) ---------- */
   function viewReport() {
@@ -424,7 +498,7 @@
     if (r.small.length) cells.push(grp('small', `Small changes (${r.small.length})`, 'Clinics that dipped a little. Too small to call quiet, so they are not in the count. You can add them in the next step.', r.small.map((c) => glRow(c.name, c.m)).join('')));
     if (r.person.length) cells.push(grp('person', `One person quieter, clinic steady (${r.person.length})`, `The clinic as a whole has not gone quiet, but one person there sent none in ${MN[2]}. Not in the count. You can add them in the next step.`, r.person.map(({ clinic, people }) => people.map((p) => glRow(`${clinic.name}: ${p.name}`, p.m)).join('')).join('')));
     const asides = cells.length ? `<div class="asides">${cells.join('')}</div>` : '';
-    const replace = P.replaceOpen ? `<div class="confirm mt64"><p class="strong">New numbers start a new first pick. This report stays until the new one is built.</p>${P.request ? '<p>You have asked for a call, so Referral Health will get the new report as an update.</p>' : ''}<p class="acts">${link('Replace numbers', 'replace-go')}${link('Cancel', 'replace')}</p></div>` : '';
+    const replace = P.replaceOpen ? `<div class="confirm mt64"><p class="strong">New numbers start a new first pick. This report stays until the new one is built.</p>${P.request ? '<p>You have asked for a call from a person from Referral Health, so Referral Health will get the new report as an update.</p>' : ''}<p class="acts">${link('Replace numbers', 'replace-go')}${link('Cancel', 'replace')}</p></div>` : '';
     const foot = footer(P.replaceOpen ? '' : link('Replace numbers', 'replace'));
     const idLine = nobody ? `<p class="small muted mt16">Your referral report · ${esc(D.months.range)} · ${esc(identity)}${esc(checked)}</p>` : '';
     if (nobody && !P.ending) {
@@ -436,8 +510,8 @@
     const table = nobody ? '' : `<div><h2 class="h2">Who has gone quiet</h2><p class="caption muted">Clinics that sent fewer referrals, or none, in ${MN[2]} than in ${MN[0]}. It does not say why, or what happens next.</p><p class="caption small muted">Check the clinic names. One place written two ways can look like a clinic that sent none.</p>${reportTable(r, ctx)}</div>`;
     const after = P.ending;
     const next = after
-      ? `<div class="next"><div>${link('Change my first pick', 'change-pick')}</div>${btn('primary', after === 'd2' ? 'Back to your call request' : 'Done', 'go', { arg: after === 'd2' ? 'received' : 'not-now' })}</div>`
-      : `<div class="next"><div><p class="lead">Next, pick which clinics to contact first.</p><p class="small muted mt4 measure">What this may be worth is worked out with you in a conversation, using your own value per referral. It is an estimate, and it is written to you afterwards.</p></div>${btn('primary', 'Choose who to contact', 'go', { arg: 'choose' })}</div>`;
+      ? `<div class="next"><div>${link('Change my first pick', 'change-pick')}</div>${btn('primary', after === 'd2' ? 'Back to your call from Referral Health' : 'Done', 'go', { arg: endingRoute() })}</div>`
+      : `<div class="next"><div><p class="lead">Next, pick the referrer clinics to contact first.</p></div>${btn('primary', 'Pick referrer clinics', 'go', { arg: 'choose' })}</div>`;
     return head + `<div class="wrap pb64">${finding(r, caution, nobody ? idLine : checkedBody)}${table}${asides}${next}${replace}${foot}</div>`;
   }
   /* ---------- C1 Choose who to contact (step 3) ---------- */
@@ -451,10 +525,15 @@
     const people = open && c.people.length ? `<div class="choose-people">${c.people.map((p) => { const on = P.picks[c.name] && P.picks[c.name].on && P.picks[c.name].people[p.name] !== false; return `<div class="choose-person">${tick(on ? 'on' : 'off', 'pick-person', c.name + '|' + p.name, 'Include ' + p.name)}<span>${esc(p.name)}</span></div>`; }).join('')}</div>` : '';
     return row + people;
   }
-  function fpStrip(withChange) {
+  function fpLockup(withChange) {
     const r = rep(); const s = pickSummary(r, P.picks);
     if (!s.n) return '';
-    return `<div><h3 class="h3">Your first pick · ${plural(s.n, 'clinic', 'clinics')}, ${plural(s.people, 'person', 'people')}</h3><p class="mt8">${s.clinics.map((c) => esc(c.name)).join(', ')}</p>${withChange ? `<p class="mt8">${link('Change', 'change-pick-d1')}</p>` : ''}</div>`;
+    const rows = s.clinics.map((c) => {
+      const st = pickState(P.picks, c);
+      const meta = c.people.length ? `<p class="small muted">${st === 'some' ? someOf(P.picks, c) : plural(c.people.length, 'person', 'people')}</p>` : '';
+      return `<div class="fp-row"><p class="strong">${esc(c.name)}</p>${meta}</div>`;
+    }).join('');
+    return `<div class="fp-lock"><div class="fp-head"><h3 class="h3">Your first pick · ${plural(s.n, 'clinic', 'clinics')}, ${plural(s.people, 'person', 'people')}</h3>${withChange ? link('Change', 'change-pick-d1') : ''}</div><div class="list">${rows}</div></div>`;
   }
   function viewChoose() {
     const r = rep(); if (!r) { go('p1'); return ''; }
@@ -472,14 +551,42 @@
     const list = r.quiet.length ? `<h2 class="h3">Suggested, biggest drop first</h2><div class="list mt16">${top5.map((c) => pickRow(c, r)).join('')}</div>${also.length ? `<h2 class="h3 mt40">Also gone quiet</h2><div class="list mt16">${also.map((c) => pickRow(c, r)).join('')}</div>` : ''}`
       : '<p>Nobody is suggested. Tick any clinic below.</p>';
     const change = P.change === 'pick';
-    const lead = s.n ? `<p class="lead">${s.n === 1 ? '1 clinic picked' : `${s.n} clinics picked`}</p>` : `<p class="lead" id="none-picked">${change ? 'No clinics picked' : 'Pick at least one clinic, or choose Not now.'}</p>${change ? '' : `<p class="mt8">${link('Not now', 'not-now')}</p>`}`;
+    const lead = s.n ? `<p class="lead">${s.n === 1 ? '1 clinic picked' : `${s.n} clinics picked`}</p>` : `<p class="lead" id="none-picked">${change ? 'No clinics picked' : 'Pick at least one referrer clinic, or choose Not now.'}</p>${change ? '' : `<p class="mt8">${link('Not now', 'not-now')}</p>`}`;
     const fail = P.sendFail ? '<p class="err mt8" role="alert">We could not send your change to Referral Health. It is kept here. Try again.</p>' : '';
-    const primary = change ? btn('primary', 'Save changes', 'save-pick') : btn('primary', 'Next: request a call', 'go', { arg: 'decision', disabled: !s.n, describedby: s.n ? undefined : 'none-picked' });
-    const back = change ? (P.ending === 'd2' ? ['Your call request', 'received'] : ['Your report and first pick', 'not-now']) : ['Your report', 'report'];
-    return band({ screen: 'choose', title: 'Choose who to contact', line: 'This is your first pick, and yours to choose.', back })
-      + `<div class="wrap page"><div class="split"><div><p class="intro">You confirm or change it on a call with a person from Referral Health. Nothing goes to any referrer before that.</p>${list}${disc}</div>
-        <aside>${fpStrip(false)}${P.copy.open || P.copy.sent ? `<div${s.n ? ' class="mt40"' : ''}>${copyForm('We’ll email you a link to your report and this pick, so you can show it to the specialist. Used only to send this link.', false)}</div>` : ''}</aside></div>
-        <div class="next"><div>${lead}${fail}</div><div class="next-act">${P.copy.sent ? '' : btn('secondary', 'Email me a link', 'copy-open')}${primary}</div></div>${footer()}</div>`;
+    const primary = change ? btn('primary', 'Save changes', 'save-pick') : btn('primary', 'See how Referral Health can re-engage them', 'to-who', { disabled: !s.n, describedby: s.n ? undefined : 'none-picked' });
+    const back = change
+      ? (P.pickReturn === 'who' ? ['Get back in touch', 'who'] : P.pickReturn === 'decision' ? ['A call from a person from Referral Health', 'decision'] : P.ending === 'd2' ? ['Your call from Referral Health', 'received'] : P.ending === 'self' ? ['Your practice will contact them', 'will-contact'] : ['Your report and first pick', 'not-now'])
+      : ['Your report', 'report'];
+    const mail = mailPattern({ opener: 'link', send: 'outline' });
+    const opener = !P.copy.sent && !P.copy.open ? mail : '';
+    const under = P.copy.open || P.copy.sent ? mail : '';
+    return band({ screen: 'choose', title: 'Pick referrer clinics', line: 'This is your first pick, and yours to choose.', back })
+      + `<div class="wrap page"><p class="intro">Your practice can contact these referrer clinics itself. If you want Referral Health to re-engage them, a person from Referral Health calls first. Nothing goes to a referrer from Referral Health until your first pick is confirmed on that call.</p>${list}${disc}
+        <div class="next pick-next"><div>${lead}${fail}</div><div class="next-side"><div class="next-act">${opener}${primary}</div>${under}</div></div>${footer()}</div>`;
+  }
+  function viewWho() {
+    const r = rep(); if (!r) { go('p1'); return ''; }
+    if (!pickCount()) { go('choose'); return ''; }
+    const means = ['A person from Referral Health calls you within one business day.', 'On the call, you confirm or change your first pick.', 'Nothing goes to a referrer from Referral Health until that pick is confirmed.'];
+    const tiers = r.quiet.length ? `<section class="who-tiers"><h3 class="h3">If you want Referral Health to go further</h3><p class="caption muted">There are three, each adding to the one before. You do not need to choose one now. A person from Referral Health can talk them through on the call.</p>
+      <div class="tier-list"><p class="tier-row">The report, plus marketing and promotion on socials</p><p class="tier-row">That, plus a newsletter</p><p class="tier-row">That, plus site visits by a consultant</p></div></section>` : '';
+    return band({ screen: 'who', title: 'Referral Health can re-engage these referrers', line: 'Your first pick is still yours to change.', back: ['Pick referrer clinics', 'choose'] })
+      + `<div class="wrap page">${fpLockup(true)}
+        <section class="who-lead"><h2 class="h2">Referral Health does the re-engagement</h2><p>Referral Health gets back in touch with the referrer clinics you picked. Your practice does not have to do that work alone.</p></section>
+        <section class="who-means questions"><h2 class="h2">What this means for your practice</h2><ol>${means.map((t, i) => `<li><span>${i + 1}</span>${esc(t)}</li>`).join('')}</ol></section>
+        ${tiers}
+        <section class="who-other"><h3 class="h3">Your practice can contact these clinics itself</h3><p>Your practice can get in touch with these referrer clinics without Referral Health. That contacting stays with your practice, unless you later ask Referral Health to re-engage them.</p></section>
+        <div class="who-bar"><div class="who-bar-inner"><div class="who-bar-cluster">${btn('outline', 'Not now', 'not-now', { id: 'who-later' })}${btn('outline', 'Your practice will contact them', 'who-self', { id: 'who-self' })}${btn('primary', 'Ask a person from Referral Health to call', 'who-ask')}</div><p class="small muted who-bar-note">Nobody from Referral Health will contact your practice.</p></div></div>${footer()}</div>`;
+  }
+  function viewSelf() {
+    const r = rep(); if (!r) { go('p1'); return ''; }
+    const s = pickSummary(r, P.picks);
+    return band({ screen: 'will-contact', title: 'You’re done. Your practice will contact these referrer clinics.', line: 'Your first pick is kept.' })
+      + `<div class="wrap page"><p>Your practice will get in touch with the referrer clinics you picked.</p><p class="mt8">Nobody from Referral Health will contact your practice unless you ask.</p><p class="mt8">Nothing is sent by Referral Health.</p><p class="mt8">You can close this page.</p>
+        <p class="muted mt8">To come back, open this page on this device. From anywhere else, use the link Referral Health emails you.</p>
+        ${s.n ? `<div class="mt40">${fpLockup(false)}</div>` : ''}
+        <div class="mt40 self-mail">${mailPattern({ opener: 'primary', send: 'primary' })}</div>
+        <p class="inline mt40 slice-quiet">${link('View my report', 'go', 'report')}${link('Change my first pick', 'change-pick')}${link('Have Referral Health re-engage them', 'ask-later')}</p>${footer()}</div>`;
   }
   /* ---------- D1 Request a call (step 4) ---------- */
   function timeline(stages) { return `<div class="questions"><h3>What happens next</h3><ol>${stages.map((t, i) => `<li><span>${i + 1}</span>${esc(t)}</li>`).join('')}</ol></div>`; }
@@ -487,19 +594,20 @@
     const r = rep(); if (!r) { go('p1'); return ''; }
     const d = P.d1, e = d.errs, lock = d.sending, changeMode = P.change === 'request';
     const nobody = !r.quiet.length;
+    const talkOnly = nobody && !pickCount();
     // An address already given for the emailed link fills the contact field, once.
     if (!d.contact && !d.contactFilled && P.copy.sent) { d.contact = P.copy.sent; d.contactFilled = true; }
-    const line = nobody ? 'Talk your report through with a person from Referral Health. Nobody has gone quiet in these months, so there is no drop to value.' : 'A person from Referral Health works out with you what the drop may be worth, using your own value per referral. An estimate, not a promise.';
-    const stages = ['A person from Referral Health gets in touch within one business day of your request.', nobody ? 'On the call, you talk through your report.' : 'On the call, you confirm or change your first pick and work out the estimate together.', nobody ? 'Afterwards, a written summary arrives by email.' : 'Afterwards, a written summary with the estimate arrives by email.'];
+    const stages = talkOnly
+      ? ['A person from Referral Health gets in touch within one business day of your request.', 'On the call, you talk through your report.', 'Afterwards, a written summary arrives by email.']
+      : ['A person from Referral Health gets in touch within one business day of your request.', 'On the call, you confirm or change your first pick and what one referral is worth to your practice. Nothing goes to a referrer from Referral Health until that pick is confirmed.', 'You can talk through three kinds of further help: marketing and promotion on socials; that plus a newsletter; that plus site visits by a consultant. You do not need to choose one on this call unless you want to.', 'Afterwards, a written summary with the estimate arrives by email.'];
     // Kept outside the request form, so the emailed-link form is never nested inside it.
-    const notSent = d.notSent ? `<div class="alert" role="alert"><p class="a1 err">Request not sent</p><p>We could not send your request. Your details and first pick are still here. Try again.</p>${d.fails >= 2 ? `<p>Still not sending. Email yourself a link to your report so nothing is lost.</p><div class="mt16">${copyForm('We’ll email you a link to your report and first pick. Used only to send this link.', false)}</div>` : ''}</div>` : '';
+    const notSent = d.notSent ? `<div class="alert" role="alert"><p class="a1 err">Request not sent</p><p>We could not send your request. Your details and first pick are still here. Try again.</p>${d.fails >= 2 ? `<p>${pickCount() ? 'Still not sending. Email your report and first pick so they are not lost.' : 'Still not sending. Email your report so it is not lost.'}</p><div class="mt16">${mailPattern({ opener: 'link', send: 'outline' })}</div>` : ''}</div>` : '';
     const changeFail = changeMode && P.sendFail ? '<p class="err" role="alert">We could not send your change to Referral Health. It is kept here. Try again.</p>' : '';
-    const cancelBox = P.confirmCancel ? `<div class="confirm" role="alertdialog" aria-labelledby="cc-h" aria-describedby="cc-b"><p class="strong" id="cc-h">Cancel your call request?</p><p class="muted" id="cc-b">Nobody from Referral Health will call. Your report and first pick are kept, and you can request a call again at any time.</p><p class="acts">${link('Keep my request', 'keep-request')}${link('Cancel it', 'cancel-request')}</p></div>` : '';
-    const primaryLabel = lock ? 'Sending…' : changeMode ? 'Save changes' : d.notSent ? 'Try again' : 'Request a call';
-    const back = changeMode ? ['Your call request', 'received'] : nobody && !pickCount() ? ['Your report', 'report'] : ['Choose who to contact', 'choose'];
-    return band({ screen: 'decision', title: changeMode ? 'Change your call request' : 'Request a call', line: nobody ? 'Nobody has gone quiet, so there is no drop to value.' : 'An estimate, not a promise.', back })
-      + `<div class="wrap page"><p class="intro">${nobody ? 'Talk your report through with a person from Referral Health.' : 'A person from Referral Health works out with you what the drop may be worth, using your own value per referral.'}</p><div class="split-even"><div>${timeline(stages)}${nobody && !pickCount() ? '' : `<div class="block">${fpStrip(true)}</div>`}
-        ${nobody ? '' : `<ul class="fold">${foldItem('What a consultant can do afterwards', 'd1-plans', null, P.plansOpen, () => '<p class="muted">Only if you choose to go further. A consultant visits the referrers on your confirmed shortlist in person. Emails and mail-outs go only to that shortlist. Plans are Recover and Grow, monthly.</p>')}</ul>`}</div>
+    const cancelBox = P.confirmCancel ? `<div class="confirm" role="alertdialog" aria-labelledby="cc-h" aria-describedby="cc-b"><p class="strong" id="cc-h">Cancel your call request?</p><p class="muted" id="cc-b">Nobody from Referral Health will call. Your report and first pick are kept, and you can ask for a call from a person from Referral Health again at any time.</p><p class="acts">${link('Keep my request', 'keep-request')}${link('Cancel it', 'cancel-request')}</p></div>` : '';
+    const primaryLabel = lock ? 'Sending…' : changeMode ? 'Save changes' : d.notSent ? 'Try again' : 'Ask for this call from Referral Health';
+    const back = changeMode ? ['Your call from Referral Health', 'received'] : talkOnly ? ['Your report', 'report'] : P.d1From === 'will-contact' ? ['Your practice will contact them', 'will-contact'] : P.d1From === 'not-now' ? ['Your report and first pick', 'not-now'] : ['Get back in touch', 'who'];
+    return band({ screen: 'decision', title: changeMode ? 'Change your request for a call from Referral Health' : 'A call from a person from Referral Health', line: talkOnly ? 'Nobody has gone quiet, so there is no drop to value.' : 'A person from Referral Health will call to check your first pick and your estimate.', back })
+      + `<div class="wrap page">${talkOnly ? '<p class="intro">Talk your report through with a person from Referral Health.</p>' : ''}<div class="split-even"><div>${timeline(stages)}${talkOnly ? '' : `<div class="block">${fpLockup(true)}</div>`}</div>
       <div>${notSent}<form class="form${notSent ? ' mt40' : ''}" data-form="d1" novalidate aria-busy="${lock}">
         ${field({ id: 'd1-name', label: 'Your name', bind: 'P.d1.name', value: d.name, err: e.name, autocomplete: 'name', disabled: lock, live: 1 })}
         ${field({ id: 'd1-practice', label: 'Practice name', bind: 'P.d1.practice', value: d.practice, err: e.practice, autocomplete: 'organization', disabled: lock, live: 1 })}
@@ -508,7 +616,7 @@
         ${field({ id: 'd1-best', label: 'Best time to call (optional)', bind: 'P.d1.best', value: d.best, disabled: lock })}
         ${changeFail}
         <div class="mt16">${btn('primary', primaryLabel, null, { type: 'submit', busy: lock })}</div>
-        ${changeMode ? (P.confirmCancel ? cancelBox : `<p>${link('Cancel my call request', 'ask-cancel')}</p>`) : `<p class="inline">${link('Not now', 'not-now')}<span class="small muted">Nothing is sent and nobody will call.</span></p>`}
+        ${changeMode ? (P.confirmCancel ? cancelBox : `<p>${link('Cancel my call request', 'ask-cancel')}</p>`) : `<p class="inline">${link('Not now', 'not-now')}<span class="small muted">Nothing is sent and nobody from Referral Health will call.</span></p>`}
       </form></div></div>${footer()}</div>`;
   }
   /* ---------- Endings ---------- */
@@ -516,21 +624,24 @@
     if (!P.request) { go('decision'); return ''; }
     const req = P.request.fields;
     const nobody = !rep().quiet.length;
-    const stages = [`A person from Referral Health gets in touch within one business day, on ${req.contact}.`, nobody ? 'On the call, you talk through your report.' : 'On the call, you confirm or change your first pick and work out what the drop may be worth. An estimate, not a promise.', nobody ? 'Afterwards, a written summary arrives by email.' : 'Afterwards, the person you spoke to emails you a written summary with the estimate.'];
-    return band({ screen: 'received', title: 'You’re done. Your call is requested.', line: 'There is nothing more to do. You can close this page.' })
+    const talkOnly = nobody && !pickCount();
+    const stages = talkOnly
+      ? [`A person from Referral Health gets in touch within one business day, on ${req.contact}.`, 'On the call, you talk through your report.', 'Afterwards, a written summary arrives by email.']
+      : [`A person from Referral Health gets in touch within one business day, on ${req.contact}.`, 'On the call, you confirm or change your first pick and what one referral is worth to your practice. Nothing goes to a referrer from Referral Health until that pick is confirmed.', 'You can talk through the three kinds of further help, if you want.', 'Afterwards, the person you spoke to emails you a written summary with the estimate.'];
+    return band({ screen: 'received', title: 'You’re done. A person from Referral Health will call you.', line: 'There is nothing more to do. You can close this page.' })
       + `<div class="wrap page">${P.updateLine ? `<p class="status" role="status">${esc(P.updateLine)}</p>` : ''}<div class="split-even"><div>${timeline(stages)}</div>
-      <div>${pickCount() ? fpStrip(false) : ''}<p${pickCount() ? ' class="mt24"' : ''}>Nothing is sent to referrers and nobody visits until the shortlist is confirmed and you say so.</p>
-        <div class="block"><h3>Optional</h3><p class="muted">Have a rough figure ready for what one referral is worth to your practice.</p></div></div></div>
-      <div class="next"><div><p class="muted">You can come back on this device to view your report or change your request.</p></div><div class="next-act">${link('View my report', 'go', 'report')}${link('Change my request', 'change-request')}</div></div>${footer()}</div>`;
+      <div>${pickCount() ? fpLockup(false) : ''}<p${pickCount() ? ' class="mt24"' : ''}>Nothing goes to a referrer from Referral Health, and nobody visits, until the shortlist is confirmed and you say so.</p>
+        <div class="block"><h3>Optional</h3><p class="muted">If your report used Referral Health’s average, have a rough figure ready for what one referral is worth to your practice.</p></div></div></div>
+      <div class="next"><div><p class="muted">You can come back on this device to view your report or change your request.</p></div><div class="next-act slice-quiet">${link('View my report', 'go', 'report')}${link('Change my request', 'change-request')}</div></div>${footer()}</div>`;
   }
   function viewN1() {
     const r = rep(); if (!r) { go('p1'); return ''; }
     const s = pickSummary(r, P.picks);
-    return band({ screen: 'not-now', title: 'You’re done. Your report is yours to keep.', line: P.cancelledLine ? 'Your call request is cancelled. Nobody will call.' : s.n ? 'Your first pick is kept too. Nobody will contact you.' : 'Nobody from Referral Health will contact you.' })
-      + `<div class="wrap page"><div class="split-even"><div>${s.n ? `<h2 class="h2">Your first pick</h2><div class="list mt24">${s.clinics.map((c) => `<div class="row kept"><p class="strong">${esc(c.name)}</p>${c.people.length ? `<p class="small muted">${pickState(P.picks, c) === 'some' ? someOf(P.picks, c) : plural(c.people.length, 'person', 'people')}</p>` : ''}</div>`).join('')}</div>` : ''}</div>
-      <div><p>You can request a call at any time, from here or from your report.</p><p class="mt8">To come back, open this page on this device. From anywhere else, use the link we email you.</p><p class="mt8">You can close this page.</p>
-        <h2 class="h2 mt64">Email me a link</h2><div class="mt24">${copyForm('We’ll email you a link to your report and first pick. Used only to send this link.', true)}</div></div></div>
-      <div class="next"><div class="inline">${link('View my report', 'go', 'report')}${link('Change my first pick', 'change-pick')}${link('Request a call', 'request-again')}</div></div>${footer()}</div>`;
+    return band({ screen: 'not-now', title: s.n ? 'You’re done. Your report and first pick are yours to keep.' : 'You’re done. Your report is yours to keep.', line: P.cancelledLine ? 'Your call request is cancelled. Nobody from Referral Health will call.' : s.n ? 'Your first pick is kept too. Nobody from Referral Health will contact you.' : 'Nobody from Referral Health will contact you.' })
+      + `<div class="wrap page">${s.n ? fpLockup(false) : ''}
+        <p${s.n ? ' class="mt40"' : ''}>You can ask for a call from a person from Referral Health at any time, from here or from your report.</p><p class="mt8">To come back, open this page on this device. From anywhere else, use the link Referral Health emails you.</p><p class="mt8">You can close this page.</p>
+        <div class="mt40">${mailPattern({ opener: 'primary', send: 'primary' })}</div>
+      <div class="next"><div class="inline slice-quiet">${link('View my report', 'go', 'report')}${link('Change my first pick', 'change-pick')}${link('Ask for a call from a person from Referral Health', 'request-again')}</div></div>${footer()}</div>`;
   }
   /* =====================================================================
      REFERRAL HEALTH SIDE (peters-side-flow.md rev 2, screen-words pass 2b)
@@ -634,6 +745,8 @@
   }
   function allPractices() { const k = kellaway(); const T = S.T; const ids = D.peter.practices.map((p) => p.id); if (k) ids.splice(3, 0, 'kellaway'); return ids.map((id) => T.pr[id]).filter(Boolean); }
   function prReport(pr) { return pr.isK && P.request ? compute(P.request.ds) : compute(buildDataset('clean')); }
+  function prValue(pr) { const v = pr.isK && P.request && P.request.value > 0 ? P.request.value : EST_DEFAULT; return { v, own: v !== EST_DEFAULT }; }
+  const prValueLine = (pr, count) => { const { v, own } = prValue(pr); return `Estimate on their report: ${money(count * v)}, at ${money(v)} a referral, ${own ? 'their own figure' : 'Referral Health’s average'}.`; };
   function prPicks(pr) { if (pr.isK && P.request) return P.request.picks; const r = compute(buildDataset('clean')); return defaultPicks(r); }
   function prDue(pr) { return pr.isK ? nextBiz(parseDT(K.received)) : pr.row && pr.row.dueAt ? parseDT(pr.row.dueAt) : null; }
   function stage(pr) {
@@ -654,9 +767,9 @@
     if (st === 'cancelled') return 'Cancelled by the practice';
     if (st === 'closed') return pr.statusOverride || 'Not now';
     if (st === 'followup') return pr.statusOverride || 'Follow-up due';
-    if (st === 'sent') return pr.outcome && pr.outcome.type === 'Follow-up due' ? `Follow-up due ${noYear(pr.outcome.date).replace(/^\w+ /, '')}` : pr.outcome ? pr.outcome.type : 'Conversation held';
-    if (st === 'summary' || st === 'record') return 'Conversation held';
-    if (st === 'booked') return 'Conversation booked';
+    if (st === 'sent') return pr.outcome && pr.outcome.type === 'Follow-up due' ? `Follow-up due ${noYear(pr.outcome.date).replace(/^\w+ /, '')}` : pr.outcome ? pr.outcome.type : 'Call held';
+    if (st === 'summary' || st === 'record') return 'Call held';
+    if (st === 'booked') return 'Call booked';
     if (st === 'booking') return 'Contacted';
     return pr.attempts.length ? 'Contact attempted' : 'Call requested';
   }
@@ -766,7 +879,7 @@
   /* ---------- Referral Health band (proof): wordmark, Home, search, who is signed in. Then one point, quiet secondaries, at most one primary. ---------- */
   function peterBand(o) {
     const back = o.back ? `<a class="back" href="#home" data-act="back" data-arg="${o.back[1]}">${ic('arrow-left')}${esc(o.back[0])}</a>` : '';
-    return `<header class="band"><div class="wrap"><div class="nav"><div class="nav-left"><span class="wordmark">Referral Health</span><a class="home" href="#home">Home</a>
+    return `<header class="band"><div class="wrap"><div class="nav"><div class="nav-left"><span class="wordmark">Referral Health</span><a class="home" href="#home">Home</a><a class="home" href="#posts">Posts</a>
       <label class="search">${ic('search')}<span class="sr">Find a practice by name</span><input id="psearch" type="search" placeholder="Find a practice by name" data-bind="T.psearch" data-live="1" value="${esc(S.T.psearch)}" autocomplete="off"></label></div><span class="signed">Signed in as ${esc(S.T.signedIn)}</span></div>
       <div class="band-head"><div>${back}<h1 id="main-h" tabindex="-1" class="title">${esc(o.title)}</h1>${o.lead ? `<p class="band-lead">${esc(o.lead)}</p>` : ''}${o.sub ? `<p class="band-sub">${o.sub}</p>` : ''}</div>${o.primary ? `<div class="band-act">${o.primary}</div>` : ''}</div></div></header>`;
   }
@@ -826,7 +939,7 @@
     if (!T.pclosed) prs = prs.filter((p) => !['closed', 'cancelled'].includes(stage(p)) && !['Signed up', 'Not now', 'Cancelled by the practice'].includes(statusOf(p)));
     if (T.pstatus !== 'All statuses') prs = prs.filter((p) => statusOf(p).startsWith(T.pstatus));
     if (T.psearch.trim()) prs = prs.filter((p) => p.name.toLowerCase().includes(T.psearch.trim().toLowerCase()));
-    const statuses = ['All statuses', 'Call requested', 'Contact attempted', 'Contacted', 'Conversation booked', 'Conversation held', 'Follow-up due', 'Signed up', 'Not now', 'Cancelled by the practice'];
+    const statuses = ['All statuses', 'Call requested', 'Contact attempted', 'Contacted', 'Call booked', 'Call held', 'Follow-up due', 'Signed up', 'Not now', 'Cancelled by the practice'];
     return peterBand({ title: 'Needs action', lead: homeLead(all) })
       + `<div class="wrap page"><section class="section" aria-label="Needs action list">${T.homeLine ? `<p class="status" role="status">${esc(T.homeLine)}</p>` : ''}${confirmLine(T.rowConfirm, 'undo-row')}${tabs}${na}${waiting}</section>
       <section class="section" id="all-practices" aria-labelledby="ap-h"><div class="section-head"><h2 class="h2" id="ap-h">All practices</h2><div class="controls"><label class="select"><span class="sr">Status</span><select id="pstatus" data-bind="T.pstatus" data-live="1">${statuses.map((v) => `<option${v === T.pstatus ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>${ic('chevron-down')}</label><label class="tick-label">${tick(T.pclosed ? 'on' : 'off', 'pclosed', '1', 'Show signed up, not now and cancelled')}Show signed up, not now and cancelled</label></div></div>
@@ -881,7 +994,7 @@
     if (pr.rec && (pr.recDone || st === 'sent')) return pr.rec.nextStep ? `${pr.rec.nextStep} · ${pr.rec.nextHolder} · ${noYear(pr.rec.nextDate)}` : '';
     if (pr.rec) return pr.rec.nextStep && pr.rec.nextHolder && pr.rec.nextDate ? `${pr.rec.nextStep} · ${pr.rec.nextHolder} · ${noYear(pr.rec.nextDate)}` : '';
     if (!pr.holder) return '';
-    if (st === 'booked') return `Conversation · ${pr.holder}`;
+    if (st === 'booked') return `Call · ${pr.holder}`;
     if (st === 'booking') return `Book the call · ${pr.holder}`;
     if (pr.nextAttempt) return `Next contact attempt · ${pr.holder}`;
     return `First contact · ${pr.holder}`;
@@ -961,7 +1074,7 @@
     const val = x && !x.notGiven && x.value ? toInt(String(x.value).replace(/[$,\s]/g, '')) : null;
     const how = x && x.override ? x.worked : val != null ? `${money(val)} per referral × ${x.count} referrals` : '';
     const value = est != null ? `<dd>${draft ? 'Draft: ' : ''}${esc(money(est))} per month${how || x.said ? `<span class="small muted">${esc(how)}${x.said ? `${how ? ' · ' : ''}said as an estimate` : ''}</span>` : ''}</dd>`
-      : x && x.notGiven ? `<dd>${draft ? 'Draft: ' : ''}Not given</dd>` : '<dd class="muted">Not worked out yet</dd>';
+      : x && x.notGiven ? `<dd>${draft ? 'Draft: ' : ''}Not given</dd>` : `<dd class="muted">${prReport(pr).quiet.length ? 'Not confirmed yet' : 'No drop to value'}</dd>`;
     const areaOpen = refOpen(pr, 'area');
     const area = `<dd>${esc(AREA[pr.area] || pr.area)}${pr.areaNote ? `<span class="small muted">${esc(pr.areaNote)}</span>` : ''}<span class="small"><button type="button" class="link" data-act="ref" data-arg="area" aria-expanded="${areaOpen}">Change</button></span>${areaOpen ? areaBlock(pr) : ''}</dd>`;
     const summary = pr.sum.sent ? `<dd>${pr.sum.sent.at ? `Sent ${esc(pr.sum.sent.at.split(',')[0])}` : 'Sent'}</dd>` : '<dd class="muted">Not sent</dd>';
@@ -974,21 +1087,18 @@
     return rows.length ? `<dl class="facts">${rows.map(([l, v]) => `<dt>${esc(l)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : '<p class="muted">None yet</p>';
   }
   function historyBlock(pr) { return pr.history.length ? `<ul class="notes">${pr.history.map(([t, who, what]) => `<li>${who === 'Practice' ? `${esc(what)} · ${esc(t)}` : `${esc(who)} · ${esc(what)} · ${esc(t)}`}</li>`).join('')}</ul>` : '<p class="muted">None yet</p>'; }
-  function prepBody(pr) {
+  function prepBody(pr, att) {
     const r = prReport(pr), s = pickSummary(r, prPicks(pr)), ds = r.ds;
     const cautions = [];
     if (ds.kind === 'missing') cautions.push(`${MN[2]} may be missing a file. The count may be overstated.`);
     if (ds.source === 'typed') cautions.push('Typed in. Covers only the clinics the practice entered.');
     if (ds.pairs) cautions.push('Some clinics may be one place under two names. Check on the call.');
-    if (ds.hand) cautions.push('Checked by hand.');
-    if (!r.quiet.length) cautions.push('Nobody gone quiet. No drop to value.');
-    const said = pr.history.filter((h) => h[1] !== 'Practice');
-    const qs = ['What do you already know about these clinics and people?'].concat(r.quiet.length ? ['What is one referral worth to your practice?'] : [], ['Do you have room for more referrals?', 'Who would you want contacted first?']);
-    return `<h2 class="h2">Prep</h2>
-      <div class="questions mt24"><h3>Ask, in this order</h3><ol>${qs.map((q, i) => `<li><span>${i + 1}</span>${esc(q)}</li>`).join('')}</ol></div>
-      <div class="block">${r.quiet.length ? '<p class="strong">Say it as an estimate, not a promise. It is worked per month.</p>' : ''}<p>First pick, to confirm or change: ${plural(s.n, 'clinic', 'clinics')}, ${plural(s.people, 'person', 'people')}. <a href="#practice-${pr.id}" data-act="jump" data-arg="seen">See the report below</a></p></div>
+    if (ds.hand) cautions.push('Our team checked these files by hand.');
+    const qs = ['What do you already know about these clinics and the people there who refer to you?'].concat(r.quiet.length ? [prValue(pr).own ? `Your report used ${money(prValue(pr).v)} a referral. Is that the right figure for your practice?` : 'What is one referral worth to your practice?'] : [], ['Do you have room for more referrals?', s.n ? `Your first pick is ${plural(s.n, 'clinic', 'clinics')}, ${plural(s.people, 'person', 'people')}. Is that who you want contacted first?` : 'Who would you want contacted first?']);
+    return `<h2 class="h2">For the call</h2>${att ? `<p class="mt8">From the practice: ${esc(att)}</p>` : ''}
       ${cautions.length ? `<div class="block"><h3>Cautions</h3>${cautions.map((c) => `<p>${esc(c)}</p>`).join('')}</div>` : ''}
-      ${said.length ? `<div class="block"><h3>Said so far</h3><ul class="notes">${said.map(([t, who, what]) => `<li>${esc(who)} · ${esc(what)} · ${esc(t)}</li>`).join('')}</ul></div>` : ''}
+      <div class="questions mt24"><h3>Ask, in this order</h3><ol>${qs.map((q, i) => `<li><span>${i + 1}</span>${esc(q)}</li>`).join('')}</ol></div>
+      ${r.quiet.length ? '<div class="block"><p class="strong">When you say what the drop may be worth, call it an estimate for one month, not a promise.</p></div>' : ''}
       ${seenSection(pr)}`;
   }
   function dnhPanel(pr) {
@@ -1033,7 +1143,7 @@
       <div class="field"><label for="r-count">Count used</label><div class="inline-field"><input class="input${errAt('r-count') ? ' bad' : ''}" style="max-width:120px" id="r-count" inputmode="numeric" data-bind="${B}count" data-live="1" value="${esc(x.count)}"><span class="small">Report count: ${r.count}. After corrections: ${after}.</span>${String(after) === String(x.count) ? '' : link(`Use ${after}`, 'r-use-count', after)}</div>${errLine('r-count')}</div>
       ${String(r.count) !== String(x.count).trim() ? field({ id: 'r-creason', label: 'Why the count differs from the report', bind: B + 'countReason', value: x.countReason, err: errAt('r-creason'), live: 1 }) : ''}`;
     const C = () => !r.quiet.length ? '<p>Nobody had gone quiet. No drop to value.</p>' : `
-      <div class="inline bottom">${x.notGiven ? '' : field({ id: 'r-value', label: 'Value per referral, as given ($)', bind: B + 'value', value: x.value, err: errAt('r-value'), live: 1, inputmode: 'numeric', style: 'flex:0 1 300px' })}<label class="tick-label">${tick(x.notGiven ? 'on' : 'off', 'r-notgiven', '1', 'Not given')}Not given</label></div>
+      <div class="inline bottom">${x.notGiven ? '' : field({ id: 'r-value', label: 'Value per referral, as given ($)', bind: B + 'value', value: x.value, err: errAt('r-value'), live: 1, inputmode: 'numeric', style: 'flex:0 1 300px', help: `On their report: ${money(prValue(pr).v)}, ${prValue(pr).own ? 'their own figure' : 'Referral Health’s average'}.` })}<label class="tick-label">${tick(x.notGiven ? 'on' : 'off', 'r-notgiven', '1', 'Not given')}Not given</label></div>
       ${x.notGiven ? field({ id: 'r-ngw', label: 'Why it was not given', bind: B + 'notGivenWhy', value: x.notGivenWhy, err: errAt('r-ngw'), live: 1 }) : `
       ${select({ id: 'r-given', label: 'Given by', prompt: 'Choose who gave the figure', options: x.fromP.split(',').map((s) => s.trim()).filter(Boolean), value: x.givenBy, bind: B + 'givenBy', err: errAt('r-given'), style: 'max-width:300px' })}
       <div class="field"><p class="flabel">Basis</p><p>Per month</p><p class="help">The count is one month against another, so the estimate is per month.</p></div>
@@ -1043,7 +1153,7 @@
     const Dsec = () => `<div class="list" style="max-width:640px">${Object.keys(x.short).map((n) => { const c = r.byName[n] || { name: n, people: [] }; const on = x.short[n].on; const was = pickState(picks, c) !== 'off'; const mark = on && !was ? 'Added' : !on && was ? 'Removed' : ''; return `<div class="check-row">${tick(on ? 'on' : 'off', 'r-short', n, 'Include ' + n)}<span><span class="strong">${esc(n)}</span>${c.people.length ? `<span class="small muted" style="display:block">${plural(c.people.length, 'person', 'people')}</span>` : ''}</span><span class="small muted">${mark}</span></div>`; }).join('')}</div>
       ${select({ id: 'r-addshort', label: 'Add a clinic', prompt: 'Choose a clinic', options: r.clinics.filter((c) => !x.short[c.name]).map((c) => c.name), value: '', bind: B + 'addShort', style: 'max-width:360px' })}
       <div class="field"><p class="flabel" id="r-status-l">Shortlist status</p><div class="opts" role="radiogroup" aria-labelledby="r-status-l" id="r-status">${['Confirmed with the practice', 'Not yet confirmed'].map((o) => pill(o, x.status === o, 'r-status', o)).join('')}</div>${errLine('r-status')}</div>`;
-    const Esec = () => `<div class="field"><p class="flabel" id="r-plans-l">Plans discussed</p><div class="opts" role="group" aria-labelledby="r-plans-l" id="r-plans">${['Recover', 'Grow', 'Neither'].map((o) => pill(o, (x.plans || '').split(' and ').includes(o), 'r-plans', o, '', 'checkbox')).join('')}</div>${errLine('r-plans')}</div>
+    const Esec = () => `<div class="field"><p class="flabel" id="r-plans-l">Plans discussed</p><div class="opts" role="group" aria-labelledby="r-plans-l" id="r-plans">${['Tier A', 'Tier B', 'Tier C', 'Neither'].map((o) => pill(o, (x.plans || '').split(' and ').includes(o), 'r-plans', o, '', 'checkbox')).join('')}</div>${errLine('r-plans')}</div>
       ${field({ id: 'r-pn', label: 'Plan notes', bind: B + 'planNotes', value: x.planNotes })}${field({ id: 'r-q', label: 'Questions and objections', bind: B + 'questions', value: x.questions, textarea: true })}`;
     const F = () => `<div class="field"><p class="flabel" id="r-outcome-l">Outcome</p><div class="opts" role="radiogroup" aria-labelledby="r-outcome-l" id="r-outcome">${['Signed up', 'Follow-up due', 'Not now'].map((o) => pill(o, x.outcome === o, 'r-outcome', o)).join('')}</div>${errLine('r-outcome')}</div>
       ${x.outcome === 'Not now' ? field({ id: 'r-reason', label: 'Reason', bind: B + 'reason', value: x.reason, err: errAt('r-reason'), live: 1 }) : `${field({ id: 'r-ns', label: 'Next step: what happens', bind: B + 'nextStep', value: x.nextStep, err: errAt('r-ns'), live: 1, help: x.notGiven ? 'Say how you will get the value per referral.' : '' })}<div class="fields-row">${field({ id: 'r-nh', label: 'Next step: who holds it', bind: B + 'nextHolder', value: x.nextHolder, err: errAt('r-nh'), live: 1 })}${field({ id: 'r-nd', label: 'Next step: date', bind: B + 'nextDate', value: x.nextDate, err: errAt('r-nd'), live: 1, help: x.outcome === 'Follow-up due' ? 'This is the follow-up date.' : '' })}</div>`}`;
@@ -1058,7 +1168,9 @@
     const confirmed = x.status === 'Confirmed with the practice';
     const list = Object.keys(x.short).filter((n) => x.short[n].on).map((n) => { const c = r.byName[n] || { people: [] }; const ppl = c.people.filter((p) => x.short[n].people[p.name] !== false).map((p) => p.name); return `${n}${ppl.length ? ': ' + ppl.join(', ') : ''}`; });
     const shortText = (confirmed ? `Confirmed with you on ${E.confirmedOn}:\n` : 'Not yet confirmed:\n') + list.join('\n') + (confirmed ? '' : '\nWe will confirm it with you before anything goes out.') + '\nNothing goes to any referrer who is not on your confirmed shortlist.';
-    const plans = x.plans && x.plans !== 'Neither' ? `${x.plans}\n${/ and /.test(x.plans) ? 'These are monthly plans.' : 'This is a monthly plan.'} A consultant visits the referrers on your confirmed shortlist in person. Emails and mail-outs go only to that shortlist.` : 'We did not discuss a plan.';
+    const TIER = { 'Tier A': 'Social media marketing', 'Tier B': 'Social media marketing and a newsletter', 'Tier C': 'Social media marketing, a newsletter and in-person visits' };
+    const picked = (x.plans || '').split(' and ').filter((t) => TIER[t]);
+    const plans = picked.length ? picked.map((t) => TIER[t]).join('\n') + (picked.includes('Tier C') ? '\nIn-person visits are only to the referrers on your confirmed shortlist.' : '') : 'We did not discuss a plan.';
     const next = x.nextStep === K.record.nextStep && x.nextHolder === K.record.nextHolder ? E.nextLine : `${x.nextStep}. ${x.nextHolder} will do this by ${noYear(x.nextDate)}.`;
     const blk = (head, text) => `<div class="eblock"><p class="flabel muted">${esc(head)}</p><p class="pre">${esc(text)}</p></div>`;
     const estTxt = `How it was worked: ${x.override ? x.worked : `${money(v)} × ${used} referrals.`}\nIt is the value of the referrals that came in ${MN[0]} and did not come in ${MN[2]}. One month’s difference, at your own figure.`;
@@ -1098,7 +1210,7 @@
     else if (st === 'new') { main = `<p>Claim this to become its holder.</p>${seenSection(pr)}`; seenInline = true; }
     else if (st === 'contact' || st === 'followup') main = (st === 'followup' ? `<p class="lead mb40">Next step: ${esc(nextFact(pr) || pr.next || 'Follow-up call')}</p>` : '') + contactPanel(pr);
     else if (st === 'booking') main = bookingPanel(pr);
-    else if (st === 'booked') { const b = pr.booking, attOut = b.attends && b.attends !== 'Not given' && (passed(pr) || !pageLead(pr).endsWith(b.attends)); const top = passed(pr) || attOut ? `<p class="lead mb40">${passed(pr) ? 'Not marked as held.' : ''}${passed(pr) && attOut ? ' ' : ''}${attOut ? `On the call: ${esc(b.attends)}` : ''}</p>` : ''; main = top + (pr.dnh.open ? `${dnhPanel(pr)}<div class="mt96">` : '<div>') + prepBody(pr) + '</div>'; seenInline = true; }
+    else if (st === 'booked') { const b = pr.booking, attOut = b.attends && b.attends !== 'Not given' && (passed(pr) || !pageLead(pr).endsWith(b.attends)); main = (pr.dnh.open ? `${dnhPanel(pr)}<div class="mt96">` : '<div>') + prepBody(pr, attOut ? b.attends : '') + '</div>'; seenInline = true; }
     else if (st === 'record') main = recordBody(pr);
     else if (st === 'summary') main = emailBody(pr, false);
     else if (st === 'sent') {
@@ -1113,13 +1225,208 @@
     return peterBand({ title: pr.name, back: backFrom(), lead: pageLead(pr), sub, primary: primaryFor(pr) })
       + `<div class="wrap page">${tracker(pr)}<div class="split mt64"><div>${confirmLine(pr.confirm, 'p-undo')}${changed}${main}${reportFold}</div>${aside}</div></div>`;
   }
+
+  /* ---------- Social posts (decision 27). Sending is simulated. ---------- */
+  const SOC_PRACTICE = 'Kellaway Point Eye Specialists';
+  const SOC_STEPS = ['Accounts', 'Template', 'Write', 'Send'];
+  const SOC_TEMPLATES = [
+    { id: 'hear', name: "We'd love to hear from you", forRh: false },
+    { id: 'thanks', name: 'Thank you to our referrers', forRh: false },
+    { id: 'news', name: 'New service or clinic', forRh: true },
+    { id: 'update', name: 'Practice update', forRh: false }
+  ];
+  function blankDraft() {
+    return { step: 1, accounts: '', template: '', easier: '', thanksFor: 'every patient you refer', howTo: 'call 0400 000 000', whatNew: '', whatMeans: '', fromWhen: '', where: '', whatChanged: '', mention: false, when: 'soon', date: '2026-11-26', time: '09:00', alt: 'An eye chart on a clinic wall.' };
+  }
+  function ensureSocial() {
+    if (!S.T.social) S.T.social = { posts: [{ id: 'seed', accounts: 'practice', template: 'Thank you to our referrers', line: 'A big thank you to the optometrists and GPs who refer patients to…', status: 'scheduled', when: 'Thu 26 Nov, 9:00 am', holder: 'Peter' }], draft: null, showPosted: false, showClosed: false, note: '' };
+    if (!S.T.social.draft) S.T.social.draft = null;
+  }
+  function soc() { ensureSocial(); return S.T.social; }
+  function socPracticeName(d) { return d.accounts === 'rh' ? 'Referral Health' : SOC_PRACTICE; }
+  function socMention(d) { return d.mention ? 'Hannah Brooks, Tarrow Street Optometry' : ''; }
+  function socVersions(d) {
+    const p = socPracticeName(d), m = socMention(d);
+    const how = d.howTo.trim();
+    if (d.template === 'thanks') {
+      const thanks = d.thanksFor.trim() || '[What you are thanking them for]';
+      const ml = m ? `\n\nSpecial thanks to ${m}.` : '';
+      const mlL = m ? `\n\nWith particular thanks to ${m}.` : '';
+      const howL = how ? `\n\nTo refer a patient, ${how}.` : '';
+      return {
+        Facebook: `A big thank you to the optometrists and GPs who refer patients to ${p}. Thank you for ${thanks}.${ml}${howL}`,
+        LinkedIn: `Thank you to the optometrists and GPs who refer to ${p}.\n\nThe team at ${p} values working with you. Thank you for ${thanks}.${mlL}${howL}`,
+        Instagram: `A big thank you to the optometrists and GPs who refer to ${p}. Thank you for ${thanks}.${ml}\n\n#optometry #ophthalmology #eyehealth #thankyou`
+      };
+    }
+    if (d.template === 'hear') {
+      const easier = d.easier.trim() || '[What is easier now]';
+      const howL = how ? `To refer a patient, ${how}.` : 'To refer a patient, [How to refer].';
+      const hello = m ? `\n\nHello to ${m}.` : '';
+      const withT = m ? `\n\nWith thanks to ${m}.` : '';
+      return {
+        Facebook: `Optometrists and GPs: ${p} would love to hear from you.\n\n${easier}\n\n${howL}${hello}`,
+        LinkedIn: `A note for the optometrists and GPs who refer to ${p}.\n\nThe team at ${p} would like to hear from you. ${easier}\n\n${howL}${withT}`,
+        Instagram: `Optometrists and GPs: ${p} would love to hear from you. ${easier}\n\n${howL}${hello}\n\n#optometry #ophthalmology #eyehealth #referrals`
+      };
+    }
+    if (d.template === 'news') {
+      const lead = d.accounts === 'rh' ? 'New:' : `New at ${p}:`;
+      const what = d.whatNew.trim() || '[Service or clinic]';
+      const means = d.whatMeans.trim() || '[What it means for patients]';
+      const when = d.fromWhen.trim() || '[From when]';
+      const where = d.where.trim() || '[Where]';
+      return {
+        Facebook: `${lead} ${what}.\n\n${means}\n\nIt starts ${when}, at ${where}.`,
+        LinkedIn: `For optometrists and GPs: ${lead} ${what}.\n\n${means} It starts ${when}, at ${where}.\n\nReferrers can send patients from then.`,
+        Instagram: `${lead} ${what}. ${means}\n\nIt starts ${when}, at ${where}.\n\n#optometry #ophthalmology #eyehealth`
+      };
+    }
+    const changed = d.whatChanged.trim() || '[What changed]';
+    const when = d.fromWhen.trim() || '[From when]';
+    const howL = how ? `To refer a patient, ${how}.` : 'To refer a patient, [How to refer].';
+    return {
+      Facebook: `Some news for the optometrists and GPs who refer to ${p}: ${changed} It starts ${when}.\n\n${howL}`,
+      LinkedIn: `An update for the optometrists and GPs who refer to ${p}.\n\n${changed} It starts ${when}.\n\n${howL}`,
+      Instagram: `An update from ${p}: ${changed} It starts ${when}.\n\n${howL}\n\n#optometry #ophthalmology #eyehealth`
+    };
+  }
+  function socBlocked(d) {
+    if (d.accounts === 'rh' || !d.template) return '';
+    const text = Object.values(socVersions(d)).join('\n');
+    if (text.includes('Rohan Mehta')) return "Rohan Mehta is not on Kellaway Point Eye Specialists’ confirmed shortlist. Remove the name before approving.";
+    if (text.includes('Kingsmere Eye Centre')) return "Kingsmere Eye Centre is not on Kellaway Point Eye Specialists’ confirmed shortlist. Remove the name before approving.";
+    return '';
+  }
+  function socReady(d) {
+    if (!d.accounts || !d.template) return false;
+    if (d.template === 'thanks') return !!d.thanksFor.trim();
+    if (d.template === 'hear') return !!d.easier.trim() && !!d.howTo.trim();
+    if (d.template === 'news') return !!d.whatNew.trim() && !!d.whatMeans.trim() && !!d.fromWhen.trim() && !!d.where.trim();
+    if (d.template === 'update') return !!d.whatChanged.trim() && !!d.fromWhen.trim() && !!d.howTo.trim();
+    return false;
+  }
+  function socSteps(current) {
+    return `<div class="soc-steps" aria-label="Steps">${SOC_STEPS.map((name, i) => {
+      const n = i + 1, state = n < current ? 'done' : n === current ? 'cur' : '';
+      const mark = n < current ? '✓' : String(n);
+      return `<span class="${state}"><b>${mark}</b> ${esc(name)}</span>`;
+    }).join('')}</div><p class="small muted">Step ${current} of 4</p>`;
+  }
+  function socChoice(label, on, arg) {
+    return `<button type="button" class="soc-choice${on ? ' on' : ''}" role="radio" aria-checked="${on ? 'true' : 'false'}" data-act="soc-pick" data-arg="${esc(arg)}">${on ? '<span aria-hidden="true">✓</span>' : ''}<span>${esc(label)}</span></button>`;
+  }
+  function socCards(d) {
+    const v = socVersions(d);
+    const block = socBlocked(d);
+    return `<div class="soc-versions">${['Facebook', 'LinkedIn', 'Instagram'].map((name) => `<article class="ver"><h3>${name}</h3><p>${esc(v[name])}</p></article>`).join('')}${block ? `<p class="err">${esc(block)}</p>` : ''}</div>`;
+  }
+  function viewPosts() {
+    const G = soc();
+    const groups = [
+      ['Needs attention', []],
+      ['Waiting for practice OK', G.posts.filter((p) => p.status === 'waiting')],
+      ['Scheduled', G.posts.filter((p) => p.status === 'scheduled')],
+      ['Drafts', G.posts.filter((p) => p.status === 'draft')]
+    ];
+    const row = (p) => {
+      const who = p.accounts === 'rh' ? 'Referral Health' : p.accounts === 'both' ? `${SOC_PRACTICE} and Referral Health` : SOC_PRACTICE;
+      const when = p.status === 'scheduled' ? `Scheduled ${p.when}` : p.status === 'waiting' ? 'Waiting for OK' : p.status === 'posted' ? 'Posted' : p.status === 'closed' ? 'Closed' : 'Draft';
+      return `<div class="row"><p><strong>${esc(who)} · ${esc(p.template)}</strong></p><p>“${esc(p.line)}”</p><p class="muted">${esc(when)} · ${esc(p.holder || S.T.signedIn)}</p></div>`;
+    };
+    const body = groups.map(([name, rows]) => `<section class="section"><h2 class="h2">${esc(name)}</h2>${rows.length ? `<div class="list">${rows.map(row).join('')}</div>` : '<p class="empty">None</p>'}</section>`).join('');
+    const postedRows = G.posts.filter((p) => p.status === 'posted');
+    const closedRows = G.posts.filter((p) => p.status === 'closed');
+    const posted = G.showPosted ? (postedRows.length ? `<div class="list">${postedRows.map(row).join('')}</div>` : '<p class="empty">None</p>') : '';
+    const closed = G.showClosed ? (closedRows.length ? `<div class="list">${closedRows.map(row).join('')}</div>` : '<p class="empty">None</p>') : '';
+    const note = G.note ? `<p class="status" role="status">${esc(G.note)}</p>` : '';
+    const ok = G.posts.some((p) => p.status === 'waiting') ? `<p class="mt16">${link('Open the practice OK page', 'soc-open-ok')}</p>` : '';
+    return peterBand({ title: 'Posts', lead: 'Every post, for practices and for Referral Health.', primary: btn('primary', 'New post', 'soc-new', { onInk: true }) })
+      + `<div class="wrap page">${note}${body}
+      <p class="mt16">${link(G.showPosted ? 'Hide posted' : `Show posted (${postedRows.length})`, 'soc-fold', 'posted')}</p>${posted}
+      <p class="mt8">${link(G.showClosed ? 'Hide closed' : `Show closed (${closedRows.length})`, 'soc-fold', 'closed')}</p>${closed}${ok}
+      <section class="section"><h2 class="h2">Referral Health's accounts</h2><div class="list"><p class="row">Facebook · Referral Health · Connected</p><p class="row">LinkedIn · Referral Health · Connected</p><p class="row">Instagram · Referral Health · Connected</p></div></section></div>`;
+  }
+  function viewPost() {
+    const d = soc().draft || blankDraft();
+    if (!soc().draft) soc().draft = d;
+    const step = d.step || 1;
+    const tpl = SOC_TEMPLATES.find((t) => t.id === d.template);
+    const title = tpl ? tpl.name : 'New post';
+    let primary = 'Next';
+    let disabled = false;
+    if (step === 1) disabled = !d.accounts;
+    if (step === 2) disabled = !d.template;
+    if (step === 3) disabled = !socReady(d);
+    if (step === 4) {
+      primary = d.accounts === 'rh' ? 'Approve and post' : 'Approve and send for OK';
+      disabled = !socReady(d) || !!socBlocked(d) || !d.alt.trim();
+    }
+    const ask = step === 1 ? 'Whose accounts should this post use?' : step === 2 ? 'Which template?' : step === 3 ? 'Write the post.' : 'Check the image and the time.';
+    let main = '';
+    if (step === 1) {
+      main = `<div class="soc-col" role="radiogroup" aria-label="Whose accounts">${socChoice("Referral Health's accounts", d.accounts === 'rh', 'accounts:rh')}${socChoice("A practice's accounts", d.accounts === 'practice', 'accounts:practice')}${socChoice("Both: a practice's and Referral Health's", d.accounts === 'both', 'accounts:both')}</div>`
+        + (d.accounts && d.accounts !== 'rh' ? `<p class="small muted mt16">${esc(SOC_PRACTICE)}: Facebook connected · LinkedIn connected · Instagram connected.</p><p class="small muted">This version will ask ${esc(SOC_PRACTICE)} to OK it before anyone is posted.</p>` : '')
+        + (d.accounts === 'rh' ? '<p class="small muted mt16">This version does not ask a practice to OK it.</p>' : '');
+    }
+    if (step === 2) {
+      main = `<div class="soc-col" role="radiogroup" aria-label="Template">${SOC_TEMPLATES.map((t) => {
+        const off = d.accounts === 'rh' && !t.forRh;
+        return off ? `<p class="soc-choice" aria-disabled="true">${esc(t.name)} <span class="muted">For practice posts only.</span></p>` : socChoice(t.name, d.template === t.id, 'template:' + t.id);
+      }).join('')}</div>`;
+    }
+    if (step === 3) {
+      const fields = [];
+      if (d.template === 'hear') fields.push(field({ id: 'soc-easier', label: 'What is easier now', help: 'One true sentence about what has changed for referrers. Only what the practice has confirmed.', value: d.easier, bind: 'T.social.draft.easier', live: '1' }));
+      if (d.template === 'thanks') fields.push(field({ id: 'soc-thanks', label: 'What you are thanking them for', help: 'Follows “Thank you for”. One line.', value: d.thanksFor, bind: 'T.social.draft.thanksFor', live: '1' }));
+      if (d.template === 'news') {
+        fields.push(field({ id: 'soc-new', label: 'Service or clinic', value: d.whatNew, bind: 'T.social.draft.whatNew', live: '1' }));
+        fields.push(field({ id: 'soc-means', label: 'What it means for patients', value: d.whatMeans, bind: 'T.social.draft.whatMeans', live: '1' }));
+        fields.push(field({ id: 'soc-from', label: 'From when', value: d.fromWhen, bind: 'T.social.draft.fromWhen', live: '1' }));
+        fields.push(field({ id: 'soc-where', label: 'Where', value: d.where, bind: 'T.social.draft.where', live: '1' }));
+      }
+      if (d.template === 'update') {
+        fields.push(field({ id: 'soc-changed', label: 'What changed', value: d.whatChanged, bind: 'T.social.draft.whatChanged', live: '1' }));
+        fields.push(field({ id: 'soc-from', label: 'From when', value: d.fromWhen, bind: 'T.social.draft.fromWhen', live: '1' }));
+      }
+      if (d.template !== 'news') fields.push(field({ id: 'soc-how', label: 'How to refer', help: d.template === 'thanks' ? "Filled from Kellaway Point Eye Specialists' last post." : 'Follows “To refer a patient,”.', value: d.howTo, bind: 'T.social.draft.howTo', live: '1' }));
+      const mention = d.template === 'thanks' || d.template === 'hear' ? `<p class="mt16">${link(d.mention ? 'Remove Hannah Brooks' : 'Mention a referrer', 'soc-mention')}</p>${d.mention ? '<p class="small muted">Mentioned: Hannah Brooks, Tarrow Street Optometry</p>' : '<p class="small muted">Only people and clinics on the confirmed shortlist.</p>'}` : '';
+      main = `<p class="small muted">The three versions update as you type.</p><div class="soc-grid mt16"><div class="soc-col">${fields.join('')}${mention}</div>${socCards(d)}</div>`;
+    }
+    if (step === 4) {
+      main = `<div class="soc-grid"><div class="soc-col"><div class="ver ink"><p class="small">${esc(socPracticeName(d))}</p><p class="lead">${esc(tpl ? tpl.name : '')}</p></div><p class="small muted mt8">Nothing is uploaded in this prototype. A sample image stands in.</p>${field({ id: 'soc-alt', label: 'Alt text', help: 'What the image shows, for people who cannot see it.', value: d.alt, bind: 'T.social.draft.alt', live: '1' })}<div role="radiogroup" aria-label="When">${socChoice(d.accounts === 'rh' ? 'As soon as it is approved' : `As soon as ${SOC_PRACTICE} OKs it`, d.when === 'soon', 'when:soon')}${socChoice('Thu 26 Nov, 9:00 am', d.when === 'set', 'when:set')}</div><p class="small muted mt16">${d.accounts === 'rh' ? 'Nothing posts until you approve it.' : `Nothing posts until ${SOC_PRACTICE} OKs it.`}</p></div>${socCards(d)}</div>`;
+    }
+    const back = step > 1 ? `<p class="mt16">${link('Back', 'soc-back')}</p>` : '';
+    return peterBand({ title, back: ['Posts', 'posts'], lead: 'Draft · Saved as you type.', primary: btn('primary', primary, 'soc-next', { onInk: true, disabled }) })
+      + `<div class="wrap page">${socSteps(step)}<h2 class="h2 mt16">${esc(ask)}</h2>${main}${back}</div>`;
+  }
+  function viewPostOk() {
+    const G = soc();
+    if (G.done) return `<div class="ok-page"><h1 class="title">${esc(G.done.title)}</h1>${(G.done.lines || []).map((l) => `<p class="mt8">${esc(l)}</p>`).join('')}</div>`;
+    const p = G.posts.find((x) => x.status === 'waiting');
+    if (!p || !p.copy) return `<div class="ok-page"><h1 class="title">Nothing is waiting for an OK.</h1><p class="mt16">${link('Back to Posts', 'go', 'posts')}</p></div>`;
+    const owner = p.accounts === 'rh' ? 'Referral Health' : SOC_PRACTICE;
+    const whenLine = p.whenMode === 'set' ? 'Thursday 26 November, 9:00 am' : 'As soon as you OK it';
+    if (G.okMode === 'ask') {
+      return `<div class="ok-page"><h1 class="title">A post for your OK</h1>${field({ id: 'soc-change-note', label: 'What would you like changed?', value: G.changeNote || '', bind: 'T.social.changeNote', live: '1', err: G.changeErr })}<div class="mt16">${btn('primary', 'Send to Referral Health', 'soc-change-send')}</div><p class="mt16">${link('Cancel', 'soc-ok-cancel')}</p></div>`;
+    }
+    if (G.okMode === 'no') {
+      return `<div class="ok-page"><h1 class="title">A post for your OK</h1>${field({ id: 'soc-no-note', label: 'Why not? (optional)', value: G.noNote || '', bind: 'T.social.noNote', live: '1' })}<div class="mt16">${btn('primary', 'Tell Referral Health not to post it', 'soc-decline-send')}</div><p class="mt16">${link('Cancel', 'soc-ok-cancel')}</p></div>`;
+    }
+    const where = ['Facebook', 'LinkedIn', 'Instagram'].map((n) => `<p>${n}: ${esc(owner)}</p>`).join('')
+      + (p.accounts === 'both' ? `<p class="mt8">It also goes on Referral Health's Facebook, LinkedIn and Instagram.</p>` : '');
+    const versions = ['Facebook', 'LinkedIn', 'Instagram'].map((n) => `<h3>On ${n}</h3><p>${esc(p.copy[n])}</p>`).join('');
+    const mentioned = p.mention ? `<h2 class="h2 mt16">Mentioned</h2><p>Hannah Brooks, Tarrow Street Optometry</p><p class="small muted">Everyone mentioned is on the shortlist you confirmed.</p>` : '';
+    return `<div class="ok-page"><h1 class="title">A post for your OK</h1><p class="mt8">For ${esc(SOC_PRACTICE)}. Nothing goes on your accounts until you say yes.</p><h2 class="h2 mt16">Where it goes</h2>${where}<h2 class="h2 mt16">When</h2><p>${esc(whenLine)}</p><h2 class="h2 mt16">The post</h2><div class="ver">${versions}</div><p class="small muted mt16">Image description: ${esc(p.alt || 'An eye chart on a clinic wall.')}</p>${mentioned}<div class="mt16">${btn('primary', 'OK to post', 'soc-ok')}</div><p class="mt16">${link('Ask for a change', 'soc-change')}</p><p>${link("Don't post this", 'soc-decline')}</p></div>`;
+  }
   /* =====================================================================
      PROTOTYPE CHROME, ROUTER, ACTIONS
      ===================================================================== */
   const STATES = [
     ['Practice side', [['P1 empty', 'p1-empty'], ['P1 files, a month short', 'p1-files'], ['P1 file with patient records', 'p1-patient'], ['P1 file cannot be read', 'p1-unreadable'], ['P1 typed in', 'p1-typed'], ['P1b Check', 'p1b'], ['P2 Building', 'p2'], ['P2 being checked by hand', 'p2-hand'],
-      ['R1 gone quiet', 'r1'], ['R1 nobody gone quiet', 'r1-nobody'], ['R1 partial, typed in', 'r1-typed'], ['R1 partial, month short', 'r1-missing'], ['C1 Choose who to contact', 'c1'], ['D1 Request a call', 'd1'], ['D1 not sent', 'd1-notsent'], ['D1 change mode', 'd1-change'], ['D2 Call requested', 'd2'], ['N1 Not now', 'n1']]],
-    ['Referral Health side', [['W1 Home', 'w1'], ['W1 nothing waiting', 'w1-empty'], ['W2 Hand check, to do', 'w2'], ['W2 Hand check, released', 'w2-released'], ['W3 new request', 'w3'], ['W3 contact, after Message left', 'w3-message'], ['W3 booking', 'w3-booking'], ['W3 booked, prep', 'w3-prep'], ['W3 booked time has passed', 'w3-passed'], ['W3 call did not happen', 'w3-dnh'], ['W3 record, draft', 'w3-record'], ['W3 summary preview', 'w3-summary'], ['W3 summary sent', 'w3-sent'], ['W3 summary not sent', 'w3-failed'], ['W3 cancelled by the practice', 'w3-cancelled']]]
+      ['R1 gone quiet', 'r1'], ['R1 nobody gone quiet', 'r1-nobody'], ['R1 partial, typed in', 'r1-typed'], ['R1 partial, month short', 'r1-missing'], ['C1 Pick referrer clinics', 'c1'], ['Referral Health can re-engage these referrers', 'who'], ['Your practice will contact them', 'will-contact'], ['D1 A call from a person from Referral Health', 'd1'], ['D1 not sent', 'd1-notsent'], ['D1 change mode', 'd1-change'], ['D2 Call requested', 'd2'], ['N1 Not now', 'n1']]],
+    ['Referral Health side', [['W1 Home', 'w1'], ['W1 nothing waiting', 'w1-empty'], ['W2 Hand check, to do', 'w2'], ['W2 Hand check, released', 'w2-released'], ['W3 new request', 'w3'], ['W3 contact, after Message left', 'w3-message'], ['W3 booking', 'w3-booking'], ['W3 booked, prep', 'w3-prep'], ['W3 booked time has passed', 'w3-passed'], ['W3 call did not happen', 'w3-dnh'], ['W3 record, draft', 'w3-record'], ['W3 summary preview', 'w3-summary'], ['W3 summary sent', 'w3-sent'], ['W3 summary not sent', 'w3-failed'], ['W3 cancelled by the practice', 'w3-cancelled']]],
+    ['Posts', [['Posts list', 'posts'], ['New post', 'post'], ['Practice OK', 'post-ok']]]
   ];
   let protoNote = '';
   function protoBar() {
@@ -1138,21 +1445,23 @@
         <h3>Participant links</h3><p>#test-practice starts the practice side at the first step with no facilitator controls. #test-team starts the Referral Health side at Home with the seeded queue. #facilitator brings these controls back.</p></div></details>
       ${S.confirmReset ? `<span class="proto-msg">Start again? This clears everything in this prototype.</span>${link(W.reset, 'reset-go')}${link('Cancel', 'reset-cancel')}` : link(W.reset, 'reset')}${S.flash ? `<span class="proto-msg" role="status">${esc(S.flash)}</span>` : ''}</div></div>`;
   }
-  const PRACTICE = { p1: viewP1, p1b: viewP1b, p2: viewP2, 'p2-hand': viewP2Hand, report: viewReport, choose: viewChoose, decision: viewD1, received: viewD2, 'not-now': viewN1 };
-  const PETER = { home: viewHome, 'hand-check': viewHand };
+  const PRACTICE = { p1: viewP1, p1b: viewP1b, p2: viewP2, 'p2-hand': viewP2Hand, report: viewReport, choose: viewChoose, who: viewWho, 'will-contact': viewSelf, decision: viewD1, received: viewD2, 'not-now': viewN1 };
+  const PETER = { home: viewHome, 'hand-check': viewHand, posts: viewPosts, post: viewPost, 'post-ok': viewPostOk };
   const PETER_ROUTE = (r) => PETER[r] || /^practice-[a-z]+$/.test(r);
   const viewFor = (r) => PRACTICE[r] || PETER[r] || (/^practice-[a-z]+$/.test(r) ? viewPracticePage : null);
   function routeFromHash() { const h = (location.hash || '').replace(/^#/, ''); return /^[a-z0-9-]+$/i.test(h) && viewFor(h) ? h : null; }
   function go(route) { if (location.hash.replace('#', '') === route) { S.route = route; schedule(); } else location.hash = route; }
   let pending = false, restoring = false, buildTimer = null;
   function schedule() { if (pending) return; pending = true; Promise.resolve().then(() => { pending = false; render(); }).catch((e) => { pending = false; console.error('[RH prototype] render failed', e); }); }
-  const TITLES = { p1: 'Add three months of referrals', p1b: 'Check what we read', p2: 'Building your free report', 'p2-hand': 'Your files are sent', report: 'Your referral report', choose: 'Choose who to contact', decision: 'Request a call', received: 'Your call is requested', 'not-now': 'You’re done', home: 'Needs action', 'hand-check': 'Hand check' };
+  const TITLES = { p1: 'Add three months of referrals', p1b: 'Check what we read', p2: 'Building your free report', 'p2-hand': 'Your files are sent', report: 'Your referral report', choose: 'Pick referrer clinics', who: 'Referral Health can re-engage these referrers', 'will-contact': 'You’re done', decision: 'A call from a person from Referral Health', received: 'A person from Referral Health will call you', 'not-now': 'You’re done', home: 'Needs action', 'hand-check': 'Hand check', posts: 'Posts', post: 'New post', 'post-ok': 'A post for your OK' };
   function render() {
-    sync(); reseat(); protoNote = '';
+    sync(); ensureSocial(); reseat(); protoNote = '';
     const a = document.activeElement, fid = a && a.id, sel = a && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
-    const fact = a && a.dataset && a.dataset.act ? [a.dataset.act, a.dataset.arg] : null, fprim = a && a.closest && a.closest('.band-act .btn, .next .btn, .form-end .btn'), inApp = a && app.contains(a) && a !== document.body;
+    const fact = a && a.dataset && a.dataset.act ? [a.dataset.act, a.dataset.arg] : null, fprim = a && a.closest && a.closest('.band-act .btn, .next .btn, .who-bar .btn, .form-end .btn'), inApp = a && app.contains(a) && a !== document.body;
     const openStates = !!document.querySelector('.states[open]');
     const route = S.route;
+    // Text left invalid in the estimate field is not kept: on return she sees her last valid figure.
+    if (route !== 'report') { P.valueText = null; P.valueErr = ''; }
     S.last[PETER_ROUTE(route) ? 'peter' : 'practice'] = route;
     const view = (viewFor(route) || viewP1)();
     if (!view) return;
@@ -1162,7 +1471,7 @@
     document.title = `${pr ? pr.name : TITLES[route] || ''} · ${W.title}`;
     let el = fid ? document.getElementById(fid) : null;
     if (!el && fact) el = app.querySelector(`[data-act="${fact[0]}"]${fact[1] != null ? `[data-arg="${CSS.escape(fact[1])}"]` : ''}`);
-    if (!el && fprim) el = app.querySelector('.band-act .btn, .next .btn, .form-end .btn');
+    if (!el && fprim) el = app.querySelector('.band-act .btn, .next .btn, .who-bar .btn, .form-end .btn');
     if (!el && inApp) el = document.getElementById('main-h');
     // Radio groups: one tab stop each (the chosen option, or the first); arrows move and choose.
     app.querySelectorAll('[role="radiogroup"]').forEach((g) => { const rs = [...g.querySelectorAll('[role="radio"]')]; const on = rs.find((x) => x.getAttribute('aria-checked') === 'true') || rs[0]; rs.forEach((x) => { x.tabIndex = x === on ? 0 : -1; }); });
@@ -1177,6 +1486,7 @@
 
   function modeRoute() {
     const h = (location.hash || '').replace(/^#/, '');
+    if (h === 'from-home') { S.mode = ''; S.route = 'p1'; sync(); location.replace('#p1'); return true; }
     if (h === 'test-practice') { S = fresh('practice'); S.route = 'p1'; sync(); location.replace('#p1'); return true; }
     if (h === 'test-team') { S = fresh('team'); sync(); ensureRequest(); S.clockMs = parseDT(K.received); S.route = 'home'; location.replace('#home'); return true; }
     if (h === 'facilitator') { S.mode = ''; location.replace('#' + (S.route || 'p1')); return true; }
@@ -1206,7 +1516,7 @@
     if (!P.ds) resetReportState('clean');
     if (!active()) {
       Object.assign(P.d1, sampleFields(), { errs: {}, notSent: false, sending: false });
-      P.request = { fields: sampleFields(), ds: clone(P.ds), picks: clone(P.picks) };
+      P.request = { fields: sampleFields(), ds: clone(P.ds), picks: clone(P.picks), value: estValue() };
       P.ending = 'd2'; delete S.T.pr.kellaway;
       S.clockMs = Math.max(now(), parseDT(K.received));
     }
@@ -1243,9 +1553,72 @@
     failnext() { S.failNext = !S.failNext; schedule(); },
     preset(arg) { PRESET[arg](); const d = document.querySelector('.states'); if (d) d.open = false; window.scrollTo(0, 0); },
     go(arg) { go(arg); },
+    'soc-new'() { soc().draft = blankDraft(); soc().note = ''; go('post'); },
+    'soc-fold'(arg) { const G = soc(); if (arg === 'posted') G.showPosted = !G.showPosted; else G.showClosed = !G.showClosed; schedule(); },
+    'soc-pick'(arg) {
+      const d = soc().draft; if (!d) return;
+      const [key, val] = arg.split(':');
+      if (key === 'accounts') { d.accounts = val; if (val === 'rh' && d.template && d.template !== 'news') d.template = ''; }
+      if (key === 'template') d.template = val;
+      if (key === 'when') d.when = val;
+      schedule();
+    },
+    'soc-mention'() { const d = soc().draft; if (d) d.mention = !d.mention; schedule(); },
+    'soc-back'() { const d = soc().draft; if (d && d.step > 1) d.step -= 1; schedule(); },
+    'soc-next'() {
+      const G = soc(), d = G.draft; if (!d) return;
+      if (d.step < 4) { d.step += 1; schedule(); return; }
+      const copy = socVersions(d);
+      const line = copy.Facebook.replace(/\s+/g, ' ').slice(0, 72) + '…';
+      const status = d.accounts === 'rh' ? (d.when === 'set' ? 'scheduled' : 'posted') : 'waiting';
+      G.posts.unshift({ id: 'p' + Date.now(), accounts: d.accounts, template: (SOC_TEMPLATES.find((t) => t.id === d.template) || {}).name || '', line, status, whenMode: d.when, when: 'Thu 26 Nov, 9:00 am', holder: S.T.signedIn, alt: d.alt, mention: !!d.mention, copy });
+      G.note = status === 'waiting' ? `Sent to ${SOC_PRACTICE} for their OK. It posts as soon as they OK it.` : status === 'scheduled' ? 'Scheduled for Thu 26 Nov, 9:00 am.' : 'Posted to Facebook, LinkedIn and Instagram.';
+      G.draft = null;
+      go('posts');
+    },
+    'soc-open-ok'() { const G = soc(); G.done = null; G.okMode = ''; go('post-ok'); },
+    'soc-ok'() {
+      const G = soc();
+      const p = G.posts.find((x) => x.status === 'waiting');
+      if (p && p.whenMode === 'set') {
+        p.status = 'scheduled';
+        G.note = `${SOC_PRACTICE} OK'd the post. Scheduled for Thu 26 Nov, 9:00 am.`;
+        G.done = { title: "You're done. It's OK'd.", lines: ['It goes on your accounts on Thursday 26 November at 9:00 am.', 'There is nothing more to do. You can close this page.'] };
+      } else if (p) {
+        p.status = 'posted';
+        G.note = 'Posted to Facebook, LinkedIn and Instagram.';
+        G.done = { title: "You're done. It's on its way.", lines: ['It goes on your accounts now.', 'There is nothing more to do. You can close this page.'] };
+      }
+      G.okMode = '';
+      schedule();
+    },
+    'soc-change'() { soc().okMode = 'ask'; soc().changeErr = ''; schedule(); },
+    'soc-decline'() { soc().okMode = 'no'; schedule(); },
+    'soc-ok-cancel'() { soc().okMode = ''; schedule(); },
+    'soc-change-send'() {
+      const G = soc();
+      const note = (G.changeNote || '').trim();
+      if (!note) { G.changeErr = 'Write what you would like changed.'; schedule(); return; }
+      const p = G.posts.find((x) => x.status === 'waiting');
+      if (p) p.status = 'draft';
+      G.note = `${SOC_PRACTICE} asked for a change.`;
+      G.done = { title: "You're done. Your change request is sent.", lines: [`What you asked: "${note}"`, 'A person from Referral Health will make the change and send you the new version to OK.', 'You can close this page.'] };
+      G.okMode = ''; G.changeNote = ''; G.changeErr = '';
+      schedule();
+    },
+    'soc-decline-send'() {
+      const G = soc();
+      const reason = (G.noNote || '').trim();
+      const p = G.posts.find((x) => x.status === 'waiting');
+      if (p) p.status = 'closed';
+      G.note = `${SOC_PRACTICE} said not to post this.`;
+      G.done = { title: "You're done. This post will not go out.", lines: [...(reason ? [`Your reason: "${reason}"`] : []), 'Referral Health has your answer.', 'You can close this page.'] };
+      G.okMode = '';
+      schedule();
+    },
     // The way back from a drill-in. From a practice page opened in All practices, back lands on that list.
-    back(arg) { if (arg === 'all-practices') { S.scrollTo = 'all-practices'; go('home'); return; } if (arg === 'received' || arg === 'not-now') { P.change = null; P.confirmCancel = false; } go(arg); },
-    step(arg) { if (arg === 'choose' && P.ending) P.change = 'pick'; go(arg); },
+    back(arg) { if (arg === 'all-practices') { S.scrollTo = 'all-practices'; go('home'); return; } if (['received', 'not-now', 'will-contact', 'who', 'decision', 'choose'].includes(arg)) { if (P.change === 'pick') P.change = null; P.confirmCancel = false; } if (arg === 'received' || arg === 'not-now' || arg === 'will-contact') { P.change = null; P.confirmCancel = false; } go(arg); },
+    step(arg) { if (arg === 'choose' && P.ending) { P.change = 'pick'; P.pickReturn = endingRoute(); } go(arg); },
     jump(arg) { const el = document.getElementById(arg); if (el) { el.scrollIntoView({ block: 'start' }); const f = el.querySelector('input,select,button,a'); if (f) f.focus({ preventScroll: true }); } },
     'simulate-link'() { resetReportState('clean'); P.ds.hand = true; P.handReleased = true; go('report'); },
     /* P1 */
@@ -1283,6 +1656,13 @@
     grp(arg) { P.grp[arg] = !P.grp[arg]; schedule(); },
     'c-open'() { P.cOpen = !P.cOpen; schedule(); },
     replace() { P.replaceOpen = !P.replaceOpen; schedule(); },
+    'est-reset'() {
+      const r = rep(), was = estShown(); clearTimeout(estTimer);
+      P.value = EST_DEFAULT; P.valueText = null; P.valueErr = '';
+      const el = document.getElementById('est-value'); if (el) { el.value = fmtValue(EST_DEFAULT); estPatch(); el.focus(); } else schedule();
+      estSend(); save();
+      if (r && r.count * EST_DEFAULT !== was) { estSaid = r.count * EST_DEFAULT; say(`Estimate back to ${money(estSaid)}, at ${money(EST_DEFAULT)} a referral.`); }
+    },
     'replace-go'() { P.replaceOpen = false; P.files = []; P.problem = null; P.without = null; P.shortOK = false; go('p1'); },
     pick(arg) { const c = compute(P.ds).byName[arg]; const on = pickState(P.picks, c) !== 'on'; P.picks[arg] = { on, people: {} }; c.people.forEach((p) => { P.picks[arg].people[p.name] = on; }); schedule(); },
     'pick-person'(arg) {
@@ -1295,14 +1675,19 @@
       schedule();
     },
     'copy-open'() { P.copy.open = true; schedule(); setTimeout(() => { const el = document.getElementById('copy-email'); if (el) el.focus(); }, 0); },
-    'copy-again'() { P.copy.sent = ''; P.copy.open = true; schedule(); },
-    talk() { P.fromNobody = true; go('decision'); },
+    'copy-again'() { if (S.route === 'report') P.copy.sent = ''; P.copy.open = true; P.copy.err = ''; schedule(); setTimeout(() => { const el = document.getElementById('copy-email'); if (el) el.focus(); }, 0); },
+    'copy-cancel'() { P.copy.open = false; P.copy.err = ''; schedule(); setTimeout(() => { const el = app.querySelector(P.copy.sent ? '[data-act="copy-again"]' : '[data-act="copy-open"]'); if (el) el.focus(); }, 0); },
+    talk() { P.fromNobody = true; P.d1From = 'report'; go('decision'); },
     'choose-anyway'() { P.cOpen = true; go('choose'); },
-    'not-now'() { P.ending = 'n1'; P.cancelledLine = false; P.change = null; go('not-now'); },
-    'change-pick'() { P.change = 'pick'; P.sendFail = false; go('choose'); },
-    'change-pick-d1'() { go('choose'); },
+    'not-now'() { P.ending = 'n1'; P.cancelledLine = false; P.change = null; P.pickReturn = null; go('not-now'); },
+    'to-who'() { if (!pickCount()) return; P.change = null; P.pickReturn = null; go('who'); },
+    'who-self'() { P.ending = 'self'; P.cancelledLine = false; P.change = null; go('will-contact'); },
+    'who-ask'() { P.d1From = 'who'; P.change = null; P.d1.notSent = false; go('decision'); },
+    'ask-later'() { P.d1From = 'will-contact'; P.change = null; P.d1.notSent = false; go('decision'); },
+    'change-pick'() { P.change = 'pick'; P.sendFail = false; P.pickReturn = P.ending ? endingRoute() : S.route; go('choose'); },
+    'change-pick-d1'() { P.change = 'pick'; P.sendFail = false; P.pickReturn = S.route === 'decision' ? 'decision' : 'who'; go('choose'); },
     'save-pick'() {
-      const back = P.ending === 'd2' ? 'received' : 'not-now';
+      const back = P.pickReturn || (P.ending ? endingRoute() : 'who');
       if (active()) {
         if (S.failNext) { S.failNext = false; P.sendFail = true; schedule(); return; }
         const r = compute(P.ds); const before = pickSummary(r, P.request.picks).n, after = pickSummary(r, P.picks).n;
@@ -1311,7 +1696,7 @@
           const k = kellaway(); if (k) { const at = stamp(null); k.changed = { at, items: [{ field: 'First pick', old: plural(before, 'clinic', 'clinics'), now: plural(after, 'clinic', 'clinics') }], ack: false }; logH(k, at, 'Changed: first pick', 'Practice'); }
         }
       }
-      P.change = null; P.sendFail = false; go(back);
+      P.change = null; P.sendFail = false; P.pickReturn = null; go(back);
     },
     /* D1 / endings */
     'd1-someone'() { P.d1.someone = !P.d1.someone; schedule(); },
@@ -1323,7 +1708,7 @@
       const k = kellaway(); if (k) { const at = stamp(K.cancelled); k.cancelled = at; logH(k, at, 'Call request cancelled by the practice', 'Practice'); }
       P.request.cancelled = true; P.request.cancelledAt = k ? k.cancelled : K.cancelled; P.ending = 'n1'; P.cancelledLine = true; P.change = null; P.confirmCancel = false; P.updateLine = ''; go('not-now');
     },
-    'request-again'() { P.change = null; P.d1.notSent = false; go('decision'); },
+    'request-again'() { P.change = null; P.d1.notSent = false; P.d1From = 'not-now'; go('decision'); },
     /* Home */
     pf(arg) { S.T.pf = arg; schedule(); },
     pclosed() { S.T.pclosed = !S.T.pclosed; schedule(); },
@@ -1410,7 +1795,7 @@
     'r-said'() { const x = curPr().rec; x.said = !x.said; schedule(); },
     'r-short'(arg) { const pr = curPr(), x = pr.rec, c = prReport(pr).byName[arg]; const on = !(x.short[arg] && x.short[arg].on); x.short[arg] = { on, people: {} }; (c ? c.people : []).forEach((p) => { x.short[arg].people[p.name] = on; }); schedule(); },
     'r-status'(arg) { curPr().rec.status = arg; schedule(); },
-    'r-plans'(arg) { const x = curPr().rec; let p = (x.plans || '').split(' and ').filter(Boolean); if (arg === 'Neither') p = p.includes('Neither') ? [] : ['Neither']; else { p = p.filter((v) => v !== 'Neither'); p = p.includes(arg) ? p.filter((v) => v !== arg) : ['Recover', 'Grow'].filter((v) => v === arg || p.includes(v)); } x.plans = p.join(' and '); schedule(); },
+    'r-plans'(arg) { const x = curPr().rec; let p = (x.plans || '').split(' and ').filter(Boolean); if (arg === 'Neither') p = p.includes('Neither') ? [] : ['Neither']; else { p = p.filter((v) => v !== 'Neither'); p = p.includes(arg) ? p.filter((v) => v !== arg) : ['Tier A', 'Tier B', 'Tier C'].filter((v) => v === arg || p.includes(v)); } x.plans = p.join(' and '); schedule(); },
     'r-outcome'(arg) { curPr().rec.outcome = arg; schedule(); },
     'p-complete'() {
       const pr = curPr(), items = recItems(pr);
@@ -1488,9 +1873,9 @@
         }
         if (S.failNext) { S.failNext = false; d.notSent = true; d.fails++; schedule(); return; }
         d.notSent = false; d.fails = 0;
-        P.request = { fields, ds: clone(P.ds), picks: clone(P.picks) }; delete S.T.pr.kellaway;
+        P.request = { fields, ds: clone(P.ds), picks: clone(P.picks), value: estValue() }; delete S.T.pr.kellaway;
         S.clockMs = Math.max(now(), parseDT(K.received));
-        P.ending = 'd2'; P.updateLine = ''; P.cancelledLine = false; go('received');
+        P.ending = 'd2'; P.updateLine = ''; P.cancelledLine = false; P.d1From = null; go('received');
       }, 900);
     }
   };
@@ -1538,12 +1923,17 @@
     'r1-typed'() { reportPreset('typed'); go('report'); },
     'r1-missing'() { reportPreset('missing'); go('report'); },
     c1() { reportPreset('clean'); P.popen = { 'Bellbird Optical': true }; P.picks['Bellbird Optical'].people['Ruby Sato'] = false; go('choose'); },
-    d1() { reportPreset('clean'); go('decision'); },
-    'd1-notsent'() { reportPreset('clean'); Object.assign(P.d1, sampleFields(), { notSent: true, fails: 1 }); go('decision'); },
+    who() { reportPreset('clean'); go('who'); },
+    'will-contact'() { reportPreset('clean'); P.ending = 'self'; go('will-contact'); },
+    d1() { reportPreset('clean'); P.d1From = 'who'; go('decision'); },
+    'd1-notsent'() { reportPreset('clean'); P.d1From = 'who'; Object.assign(P.d1, sampleFields(), { notSent: true, fails: 1 }); go('decision'); },
     'd1-change'() { reportPreset('clean'); ensureRequest(); ACT['change-request'](); },
     d2() { reportPreset('clean'); ensureRequest(); go('received'); },
     n1() { reportPreset('clean'); P.ending = 'n1'; go('not-now'); },
     w1() { ensureRequest(); S.T = freshTeam(); sync(); S.clockMs = parseDT(K.received); go('home'); },
+    posts() { ensureSocial(); go('posts'); },
+    post() { soc().draft = blankDraft(); go('post'); },
+    'post-ok'() { const G = soc(); G.done = null; G.okMode = ''; go('post-ok'); },
     'w1-empty'() { S.T.empty = true; go('home'); },
     w2() { S.T.hand = freshHand(); S.T.hand.holder = S.T.signedIn; S.T.hand.settled = { scan: 'Left out of the report' }; go('hand-check'); },
     'w2-released'() { const H = S.T.hand = freshHand(); H.holder = S.T.signedIn; H.settled = { scan: 'Left out of the report', month: 'Month: September' }; H.monthPick = 'September'; H.released = D.peter.handCheck.releasedAt; go('hand-check'); },
@@ -1573,6 +1963,41 @@
     if (b.startsWith('P.d1.') && Object.keys(P.d1.errs).length) { const now_ = validateD1(); Object.keys(P.d1.errs).forEach((k) => { if (!now_[k]) delete P.d1.errs[k]; else P.d1.errs[k] = now_[k]; }); }
     if (/\.sum\.to$/.test(b)) { const pr = curPr(); if (pr && pr.sum.toErr && isEmail(el.value)) pr.sum.toErr = ''; }
     if (el.dataset.live || el.tagName === 'SELECT') schedule(); else save();
+  });
+  // The estimate field: every valid keystroke counts; errors only on leaving the field and gone on the next valid keystroke.
+  let estFocused = false;
+  app.addEventListener('input', (e) => {
+    const el = e.target; if (el.id !== 'est-value') return;
+    P.valueText = el.value; const p = parseValue(el.value);
+    if (!p.err) { P.value = p.n; P.valueErr = ''; }
+    estPatch(); estHold(); clearTimeout(estTimer); estTimer = setTimeout(estSay, 750); save();
+  });
+  // While she types, the figure keeps at least its widest width so the field does not slide under her.
+  function estHold() { const f = document.getElementById('est-fig'); if (f && f.firstElementChild) f.style.minWidth = `${Math.max(parseFloat(f.style.minWidth) || 0, f.firstElementChild.offsetWidth)}px`; }
+  // After a call request, a changed figure reaches Peter's side like a changed first pick does.
+  function estSend() {
+    if (!active() || P.request.value === estValue()) return;
+    const old = P.request.value || EST_DEFAULT; P.request.value = estValue();
+    const k = kellaway(); if (k) { const at = stamp(null); k.changed = { at, items: [{ field: 'Value per referral', old: money(old), now: money(P.request.value) }], ack: false }; logH(k, at, 'Changed: value per referral', 'Practice'); }
+  }
+  function estRelease() { const f = document.getElementById('est-fig'); if (f) f.style.minWidth = ''; }
+  app.addEventListener('keydown', (e) => {
+    const el = e.target; if (el.id !== 'est-value' || e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault(); estSay();
+  });
+  app.addEventListener('focusin', (e) => {
+    const el = e.target; if (el.id !== 'est-value' || restoring) return;
+    estSaid = estShown(); estFocused = true; estHold();
+    setTimeout(() => { if (document.activeElement === el) el.select(); }, 0);
+  });
+  // A click that focuses the field keeps the whole value selected.
+  app.addEventListener('mouseup', (e) => { if (e.target.id === 'est-value' && estFocused) e.preventDefault(); estFocused = false; });
+  app.addEventListener('focusout', (e) => {
+    const el = e.target; if (el.id !== 'est-value' || !el.isConnected) return;
+    estFocused = false; estRelease();
+    const p = parseValue(el.value);
+    if (!p.err) { P.valueText = null; el.value = fmtValue(P.value); estPatch(); estSend(); save(); return; }
+    P.valueErr = EST_ERR[p.err]; estPatch(); save(); say(P.valueErr);
   });
   app.addEventListener('change', (e) => {
     const el = e.target;
@@ -1636,10 +2061,13 @@
   /* ---------- Start ---------- */
   S = load() || fresh();
   sync();
+  if (P.who == null) P.who = '';
+  if (P.pickReturn === undefined) P.pickReturn = null;
+  if (P.d1From === undefined) P.d1From = null;
   if (!modeRoute()) {
     const initial = routeFromHash();
     if (initial) S.route = initial;
-    else if (!location.hash) S.route = S.mode === 'team' ? 'home' : (P.ending === 'd2' ? 'received' : P.ending === 'n1' ? 'not-now' : S.route || 'p1');
+    else if (!location.hash) S.route = S.mode === 'team' ? 'home' : (P.ending ? endingRoute() : S.route || 'p1');
     if (P.typedRows.some((r) => r.name.trim()) && S.route === 'p1' && P.method === 'typed') P.typedKept = true;
     S.hold = false;
     render();

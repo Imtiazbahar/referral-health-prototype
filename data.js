@@ -211,9 +211,9 @@ window.RH_DATA = {
         value: 1000, givenBy: 'Dr Tomas', worked: '$1,000 × 32 referrals. August against October.',
         shortlistAdded: ['Ferncliff Family Practice'],
         shortlistConfirmed: 'Confirmed with the practice',
-        plans: 'Recover', planNotes: 'Wants to see what Recover covers before deciding.',
+        plans: 'Tier C', planNotes: 'Wants to see what the visits plan covers before deciding.',
         questions: 'Asked how often a consultant would visit. Asked whether GPs and optometrists are handled the same way.',
-        outcome: 'Follow-up due', nextStep: 'Call Priya for a decision on Recover', nextHolder: 'Peter', nextDate: 'Wed 25 Nov 2026'
+        outcome: 'Follow-up due', nextStep: 'Call Priya for a decision on a plan', nextHolder: 'Peter', nextDate: 'Wed 25 Nov 2026'
       },
       email: {
         to: 'priya@kellawaypoint.example',
@@ -221,7 +221,7 @@ window.RH_DATA = {
         subject: 'Summary of our conversation, with your estimate',
         opening: 'Thank you for your time on Friday 20 November, and please thank Dr Tomas as well. Here is what we covered, in writing.',
         confirmedOn: 'Friday 20 November',
-        nextLine: 'A call with you for a decision on Recover. Peter will do this by Wednesday 25 November.',
+        nextLine: 'A call with you for a decision on a plan. Peter will do this by Wednesday 25 November.',
         reportLink: 'referralhealth.example/report/sample',
         closing: 'If anything here is not as you remember it, reply to this email and I will correct it.',
         signoff: 'Peter\nReferral Health\npeter@referralhealth.example'
