@@ -562,7 +562,7 @@
       : ['Your report', 'report'];
     const mail = mailPattern({ opener: 'link', send: 'outline' });
     return band({ screen: 'choose', title: 'Pick referrer clinics', line: 'This is your first pick, and yours to choose.', back })
-      + `<div class="wrap page"><p class="intro">Your practice can contact these referrer clinics itself. Referral Health can re-engage them as part of a paid plan, and a person from Referral Health calls you first. Nothing goes to a referrer from Referral Health until your first pick is confirmed on that call.</p>${list}${disc}
+      + `<div class="wrap page"><p class="intro">Your practice can contact these referrer clinics itself. Referral Health can re-engage them as part of a subscription plan, and a person from Referral Health calls you first. Nothing goes to a referrer from Referral Health until your first pick is confirmed on that call.</p>${list}${disc}
         <div class="next pick-next"><div class="next-side"><div class="pick-count">${lead}${fail}</div><div class="next-act">${primary}</div><div class="pick-mail">${mail}</div></div></div>${footer()}</div>`;
   }
   function viewWho() {
@@ -570,9 +570,9 @@
     if (active()) return toReceived();
     if (!pickCount()) { go('choose'); return ''; }
     const means = ['A person from Referral Health calls you within one business day.', 'On the call, you confirm or change your first pick.', 'Nothing goes to a referrer from Referral Health until that pick is confirmed.'];
-    const tiers = r.quiet.length ? `<section class="who-tiers"><h3 class="h3">The three paid plans</h3><p class="caption muted">Each plan adds to the one before. A person from Referral Health can talk them through on the call.</p>
+    const tiers = r.quiet.length ? `<section class="who-tiers"><h3 class="h3">The three subscription plans</h3><p class="caption muted">Each plan adds to the one before. A person from Referral Health can talk them through on the call.</p>
       <div class="tier-list"><p class="tier-row">The report, plus marketing and promotion on socials</p><p class="tier-row">That, plus a newsletter</p><p class="tier-row">That, plus site visits by a consultant</p></div></section>` : '';
-    return band({ screen: 'who', title: 'Referral Health can re-engage these referrers', line: 'Re-engaging them is part of a paid plan. Asking for a call does not sign you up for one.', back: ['Pick referrer clinics', 'choose'] })
+    return band({ screen: 'who', title: 'Referral Health can re-engage these referrers', line: 'Re-engaging them is part of a subscription plan. The call is free and does not sign you up for one.', back: ['Pick referrer clinics', 'choose'] })
       + `<div class="wrap page"><div class="who-layout"><div class="who-story">${fpLockup(true)}
         <section class="who-lead"><h2 class="h2">Referral Health does the re-engagement</h2><p>Referral Health gets back in touch with the referrer clinics you picked. Your practice does not have to do that work alone.</p></section>
         <section class="who-means questions"><h2 class="h2">What this means for your practice</h2><ol>${means.map((t, i) => `<li><span>${i + 1}</span>${esc(t)}</li>`).join('')}</ol></section>
@@ -604,7 +604,7 @@
     if (!d.contact && !d.contactFilled && P.copy.sent) { d.contact = P.copy.sent; d.contactFilled = true; }
     const stages = talkOnly
       ? ['A person from Referral Health gets in touch within one business day of your request.', 'On the call, you talk through your report.', 'Afterwards, a written summary arrives by email.']
-      : ['A person from Referral Health gets in touch within one business day of your request.', 'On the call, you confirm or change your first pick and what one referral is worth to your practice. Nothing goes to a referrer from Referral Health until that pick is confirmed.', 'You can talk through the three paid plans: marketing and promotion on socials; that plus a newsletter; that plus site visits by a consultant. Referral Health contacts referrer clinics only as part of a plan. You do not need to choose one on this call.', 'Afterwards, a written summary with the estimate arrives by email.'];
+      : ['A person from Referral Health gets in touch within one business day of your request.', 'On the call, you confirm or change your first pick and what one referral is worth to your practice. Nothing goes to a referrer from Referral Health until that pick is confirmed.', 'You can talk through the three subscription plans: marketing and promotion on socials; that plus a newsletter; that plus site visits by a consultant. Referral Health contacts referrer clinics only as part of one. You do not need to choose on this call.', 'Afterwards, a written summary with the estimate arrives by email.'];
     // Kept outside the request form, so the emailed-link form is never nested inside it.
     const notSent = d.notSent ? `<div class="alert" role="alert"><p class="a1 err">Request not sent</p><p>We could not send your request. Your details and first pick are still here. Try again.</p>${d.fails >= 2 ? `<p>${pickCount() ? 'Still not sending. Email your report and first pick so they are not lost.' : 'Still not sending. Email your report so it is not lost.'}</p><div class="mt16">${mailPattern({ opener: 'link', send: 'outline' })}</div>` : ''}</div>` : '';
     const updated = changeMode && P.updateLine ? `<p class="status" role="status">${esc(P.updateLine)}</p>` : '';
@@ -612,7 +612,7 @@
     const cancelBox = P.confirmCancel ? `<div class="confirm" role="alertdialog" aria-labelledby="cc-h" aria-describedby="cc-b"><p class="strong" id="cc-h">Cancel your call request?</p><p class="muted" id="cc-b">Nobody from Referral Health will call. Your report and first pick are kept, and you can ask for a call from a person from Referral Health again at any time.</p><p class="acts">${link('Keep my request', 'keep-request')}${link('Cancel it', 'cancel-request')}</p></div>` : '';
     const primaryLabel = lock ? 'Sending…' : changeMode ? 'Save changes' : d.notSent ? 'Try again' : 'Ask for this call from Referral Health';
     const back = changeMode ? ['Your call from Referral Health', 'received'] : talkOnly || P.d1From === 'report' ? ['Your report', 'report'] : P.d1From === 'will-contact' ? ['Your practice will contact them', 'will-contact'] : P.d1From === 'not-now' ? ['Your report and first pick', 'not-now'] : ['Get back in touch', 'who'];
-    return band({ screen: 'decision', title: changeMode ? 'Change your request for a call from Referral Health' : 'A call from a person from Referral Health', line: talkOnly ? 'Nobody has gone quiet, so there is no drop to value.' : 'A person from Referral Health will call to check your first pick and your estimate.', back })
+    return band({ screen: 'decision', title: changeMode ? 'Change your request for a call from Referral Health' : 'A call from a person from Referral Health', line: talkOnly ? 'Nobody has gone quiet, so there is no drop to value. The call is free.' : 'A person from Referral Health will call to check your first pick and your estimate. The call is free.', back })
       + `<div class="wrap page">${talkOnly ? '<p class="intro">Talk your report through with a person from Referral Health.</p>' : ''}<div class="split-even"><div>${timeline(stages)}${talkOnly ? '' : `<div class="block">${fpLockup(true)}</div>`}</div>
       <div>${updated}${notSent}<form class="form${notSent || updated ? ' mt40' : ''}" data-form="d1" novalidate aria-busy="${lock}">
         ${field({ id: 'd1-name', label: 'Your name', bind: 'P.d1.name', value: d.name, err: e.name, autocomplete: 'name', disabled: lock, live: 1 })}
@@ -634,7 +634,7 @@
     const talkOnly = nobody && !pickCount();
     const stages = talkOnly
       ? [`A person from Referral Health gets in touch within one business day, on ${req.contact}.`, 'On the call, you talk through your report.', 'Afterwards, a written summary arrives by email.']
-      : [`A person from Referral Health gets in touch within one business day, on ${req.contact}.`, 'On the call, you confirm or change your first pick and what one referral is worth to your practice. Nothing goes to a referrer from Referral Health until that pick is confirmed.', 'You can talk through the three paid plans. Referral Health contacts referrer clinics only as part of one. You do not need to choose on this call.', 'Afterwards, the person you spoke to emails you a written summary with the estimate.'];
+      : [`A person from Referral Health gets in touch within one business day, on ${req.contact}.`, 'On the call, you confirm or change your first pick and what one referral is worth to your practice. Nothing goes to a referrer from Referral Health until that pick is confirmed.', 'You can talk through the three subscription plans. Referral Health contacts referrer clinics only as part of one. You do not need to choose on this call.', 'Afterwards, the person you spoke to emails you a written summary with the estimate.'];
     return band({ screen: 'received', title: 'You’re done. A person from Referral Health will call you.', line: 'There is nothing more to do. You can close this page.' })
       + `<div class="wrap page">${P.updateLine ? `<p class="status" role="status">${esc(P.updateLine)}</p>` : ''}<div class="split-even"><div>${timeline(stages)}</div>
       <div>${pickCount() ? fpLockup(false) : ''}<p${pickCount() ? ' class="mt24"' : ''}>Nothing goes to a referrer from Referral Health, and nobody visits, until the shortlist is confirmed and you say so.</p>
