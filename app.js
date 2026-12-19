@@ -72,6 +72,10 @@
   }
   function load() { try { const v = localStorage.getItem(KEY); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* works without storage */ } }
+  // Two tabs (practice and team) share one record: adopt the other tab's data, keep this tab's own route.
+  const shared = (o) => JSON.stringify([o.P, o.T, o.clockMs]);
+  function adoptLatest() { const o = load(); if (!o || !o.P || !o.T || shared(o) === shared(S)) return false; S.P = o.P; S.T = o.T; S.clockMs = o.clockMs; sync(); return true; }
+  window.addEventListener('storage', (e) => { if (e.key === KEY && adoptLatest()) schedule(); });
 
   /* ---------- Report rules (computed from the data, thresholds from RH_RULES) ---------- */
   function baseClinics() { return D.clinics.map((c) => ({ name: c.name, kind: c.kind, people: c.people.map(([n, m]) => ({ name: n, m: m.slice() })) })); }
@@ -317,9 +321,11 @@
   const pickCount = () => (P.ds && P.picks ? pickSummary(compute(P.ds), P.picks).n : 0);
 
   // Stepper state table (section 4). Step 3 is ticked only when the first pick holds at least one clinic.
+  // With a set-up under way and no pick, step 3 is still to come: the clinics are chosen on the call.
   function steps(screen) {
-    const n = pickCount(), s3 = n > 0 ? 'done' : 'nn';
-    if (P.ending && screen === 'choose') return ['done', 'done', 'cur', 'done'];
+    const n = pickCount(), r0 = P.ds ? rep() : null, talk = r0 && !r0.quiet.length && !n;
+    const s3 = n > 0 ? 'done' : talk ? 'nn' : 'to';
+    if (P.ending && screen === 'choose') return P.pickReturn === 'decision' && !active() ? ['done', 'done', 'cur', 'to'] : ['done', 'done', 'cur', 'done'];
     if (P.ending && (['report', 'received', 'not-now', 'will-contact'].includes(screen) || (screen === 'decision' && P.change === 'request'))) return ['done', 'done', s3, 'done'];
     switch (screen) {
       case 'p1': case 'p1b': return ['cur', 'to', 'to', 'to'];
@@ -333,16 +339,21 @@
   }
   const STEP_ROUTE = ['p1', 'report', 'choose', null];
   const endingRoute = () => (P.ending === 'd2' ? 'received' : P.ending === 'self' ? 'will-contact' : 'not-now');
-  function step4Name(done) {
+  function step4Name(done, screen) {
+    const r = P.ds ? rep() : null, talk = r && !r.quiet.length && !pickCount();
+    const rh = talk ? 'A call with Referral Health' : 'Referral Health contacts them';
+    // Decision 40: after Not now, a cancelled set-up or a stopped one, step 4 says nobody contacts them for now.
+    if (done && (P.ending === 'n1' || (P.request && P.request.stopped) || teamEnded())) return 'Nobody for now';
+    if (active()) return rh;
+    if (screen === 'decision' || (screen === 'choose' && P.pickReturn === 'decision')) return rh;
     if (done && P.ending === 'self') return 'Your practice will contact them';
-    if (done && P.ending === 'd2') return 'Call from Referral Health';
-    if (done && P.ending === 'n1') return 'No call for now';
+    if (done && P.ending === 'd2') return rh;
     return STEP_NAMES[3];
   }
   function stepper(screen) {
     const st = steps(screen);
     return `<nav aria-label="Steps"><ol class="stepper">${st.map((s, i) => {
-      const name = i === 3 ? step4Name(s === 'done') : STEP_NAMES[i];
+      const name = i === 3 ? step4Name(s === 'done', screen) : STEP_NAMES[i];
       const cur = s === 'cur' || s === 'checking';
       const word = s === 'done' ? 'done' : s === 'cur' ? 'current' : s === 'checking' ? 'being checked' : s === 'nn' ? 'not needed this time' : 'to come';
       const mark = s === 'done' ? ic('check') : s === 'nn' ? ic('minus') : String(i + 1);
@@ -390,12 +401,12 @@
         <p>${link('Not now, show my other options', 'close-hand')}</p></form>` : '';
     const withoutLine = P.without ? `<p class="mt8">Built without ${esc(problemFile())}. The report will say ${MN[2]} may be incomplete.</p>` : '';
     const haveReport = P.ds ? `<section class="have-report"><h2 class="h2">Your report is still here</h2><p class="caption muted">${esc(D.months.range)}. New numbers replace it and start a new first pick. This report stays until the new one is built.${active() ? ' You have asked for a call from a person from Referral Health, so Referral Health will get the new report as an update.' : ''}</p>
-        <div class="inline slice-quiet mt24">${btn(P.files.length || P.method === 'typed' ? 'outline' : 'primary', 'Go to your report', 'go', { arg: 'report' })}${active() ? link('See your call request', 'go', 'received') : ''}</div></section>` : '';
+        <div class="inline slice-quiet mt24">${btn(P.files.length || P.method === 'typed' ? 'outline' : 'primary', 'Go to your report', 'go', { arg: 'report' })}${active() ? link('See your set-up', 'go', 'received') : ''}</div></section>` : '';
     const reason = blocker();
     let body;
     if (P.method === 'typed') body = viewTyped();
     else {
-      const shortNote = sm >= 0 && !P.shortOK && !P.without && !probOpen ? banner({ text: `${MN[sm]} looks like it is missing a file. The other months have more.`, second: `If you continue, the report will say ${MN[sm]} may be incomplete.`, actions: link('Add a file', 'add-missing') + link('Build without it', 'short-ok') }) : '';
+      const shortNote = sm >= 0 && !P.shortOK && !P.without && !probOpen ? banner({ text: `${MN[sm]} looks like it is missing a file. The other months have more.`, second: `If you continue, the report will say ${MN[sm]} may be incomplete.`, actions: link('Add a file', 'add-missing') + link('Build the report without it', 'short-ok') }) : '';
       const fileList = P.files.length ? `<div class="split mt40"><div>
           <div class="list" role="list">${P.files.map((id) => { const f = fileById(id); const rb = P.pcase === 'nobody' ? nobodyRb(f) : fileReadback(f); return `<div class="row file-row" role="listitem"><p class="file-name" title="${esc(f.name)}">${esc(f.name)}</p><p class="read">${MN[f.month]} · ${plural(rb.clinics, 'clinic', 'clinics')} · ${plural(rb.people, 'person', 'people')}</p><button type="button" class="link" data-act="remove-file" data-arg="${id}" aria-label="Remove ${esc(f.name)}">Remove</button></div>`; }).join('')}</div>
           <div class="readback"><p class="lead" id="readback-l1">${monthCounts().map((n, i) => `${MN[i]}: ${plural(n, 'file', 'files')}`).join(' · ')}</p><p class="small muted mt4">Patient and fee columns in these files were not read and are not kept.</p>${withoutLine}</div></div>
@@ -493,7 +504,7 @@
     const identity = typed ? `${plural(r.clinics.length, 'clinic', 'clinics')} · typed in` : `${r.clinicCount} clinics · ${r.peopleCount} people · from your files`;
     const checked = ds.hand ? ' · checked by a person from Referral Health' : '';
     const checkedBody = ds.hand && !nobody ? '<p class="small muted mt16">Checked by a person from Referral Health.</p>' : '';
-    const head = band({ screen: 'report', title: nobody ? 'You’re done. Nobody has gone quiet this time.' : 'Your referral report', line: nobody ? (active() ? 'A person from Referral Health will call you, as you asked.' : 'Nobody from Referral Health will contact you.') : `${D.months.range} · ${identity}` });
+    const head = band({ screen: 'report', title: nobody ? 'Nobody has gone quiet this time.' : 'Your referral report', line: nobody ? (active() ? 'A person from Referral Health will call you, as you asked.' : 'Nobody from Referral Health will contact you.') : `${D.months.range} · ${identity}` });
     const grp = (key, title, exp, list) => `<div><h3><button type="button" data-act="grp" data-arg="${key}" aria-expanded="${!!P.grp[key]}">${esc(title)}${ic(P.grp[key] ? 'chevron-up' : 'chevron-down')}</button></h3><p>${esc(exp)}</p>${P.grp[key] ? `<div class="mini-list">${list}</div>` : ''}</div>`;
     const glRow = (name, m) => `<div class="gl-row"><span>${esc(name)}</span><span class="n">${m[0]}</span><span class="n">${m[1]}</span><span class="n">${m[2]}</span></div>`;
     const cells = [];
@@ -512,7 +523,7 @@
     const table = nobody ? '' : `<div><h2 class="h2">Who has gone quiet</h2><p class="caption muted">Clinics that sent fewer referrals, or none, in ${MN[2]} than in ${MN[0]}. It does not say why, or what happens next.</p><p class="caption small muted">Check the clinic names. One place written two ways can look like a clinic that sent none.</p>${reportTable(r, ctx)}</div>`;
     const after = P.ending;
     const next = after
-      ? `<div class="next"><div class="inline slice-quiet">${nobody && !pickCount() ? '' : link('Change my first pick', 'change-pick')}${active() ? '' : link(pickCount() ? 'Have Referral Health contact the clinics you picked' : nobody ? 'Talk your report through with Referral Health' : 'Have Referral Health contact your quiet referrers', 'ask-report')}</div>${btn('primary', after === 'd2' ? 'Back to your call from Referral Health' : 'Done', 'go', { arg: endingRoute() })}</div>`
+      ? `<div class="next"><div class="inline slice-quiet">${(nobody && !pickCount()) || postCall() ? '' : link('Change my first pick', 'change-pick')}${active() ? '' : link(pickCount() ? 'Have Referral Health contact the clinics you picked' : nobody ? 'Talk your report through with Referral Health' : 'Have Referral Health contact your quiet referrers', 'ask-report')}</div>${btn('primary', after === 'd2' ? (nobody && !pickCount() ? 'Back to your call from Referral Health' : 'Back to your set-up') : 'Done', 'go', { arg: endingRoute() })}</div>`
       : `<div class="next"><div><p class="lead">Next, pick the referrer clinics to contact first.</p></div>${btn('primary', 'Pick referrer clinics', 'go', { arg: 'choose' })}</div>`;
     return head + `<div class="wrap pb64">${finding(r, caution, nobody ? idLine : checkedBody)}${table}${asides}${next}${replace}${foot}</div>`;
   }
@@ -529,7 +540,7 @@
   }
   function fpLockup(withChange) {
     const r = rep(); const s = pickSummary(r, P.picks);
-    if (!s.n) return '';
+    if (!s.n) return withChange === 'empty' ? `<div class="fp-lock"><div class="fp-head"><h3 class="h3">Your first pick</h3></div><p class="muted">No clinics picked yet. Pick them now, or choose them together on the call.</p><p class="mt8">${link('Pick clinics', 'change-pick-d1')}</p></div>` : '';
     const rows = s.clinics.map((c) => {
       const st = pickState(P.picks, c);
       const meta = c.people.length ? `<p class="small muted">${st === 'some' ? someOf(P.picks, c) : plural(c.people.length, 'person', 'people')}</p>` : '';
@@ -539,6 +550,7 @@
   }
   function viewChoose() {
     const r = rep(); if (!r) { go('p1'); return ''; }
+    if (postCall()) return toReceived();
     if (active() && P.change !== 'pick') { P.change = 'pick'; P.pickReturn = 'received'; }
     const s = pickSummary(r, P.picks);
     const top5 = r.quiet.slice(0, R.SUGGEST_TOP), also = r.quiet.slice(R.SUGGEST_TOP);
@@ -558,62 +570,73 @@
     const fail = P.sendFail ? '<p class="err mt8" role="alert">We could not send your change to Referral Health. It is kept here. Try again.</p>' : '';
     const primary = change ? btn('primary', 'Save changes', 'save-pick') : btn('primary', 'Choose who contacts them', 'to-who', { disabled: !s.n, describedby: s.n ? undefined : 'none-picked' });
     const back = change
-      ? (P.pickReturn === 'who' ? ['Who contacts them', 'who'] : P.pickReturn === 'decision' ? [active() ? 'Change your call request' : 'Free call from Referral Health', 'decision'] : P.ending === 'd2' ? ['Your call from Referral Health', 'received'] : P.ending === 'self' ? ['Your practice will contact them', 'will-contact'] : ['Your report and first pick', 'not-now'])
+      ? (P.pickReturn === 'who' ? ['Who contacts them', 'who'] : P.pickReturn === 'decision' ? [active() ? 'Change your request' : 'Setting up Referral Health', 'decision'] : P.ending === 'd2' ? ['Your set-up', 'received'] : P.ending === 'self' ? ['Your practice will contact them', 'will-contact'] : [P.pickEntryN === 0 ? 'Your report' : 'Your report and first pick', 'not-now'])
       : ['Your report', 'report'];
     const mail = mailPattern({ opener: 'link', send: 'outline' });
     return band({ screen: 'choose', title: 'Pick referrer clinics', line: 'This is your first pick, and yours to choose.', back })
-      + `<div class="wrap page"><p class="intro">Your practice can contact these clinics itself, or have Referral Health do it as part of a paid level of service. If Referral Health does it, you talk to a person from Referral Health first, on a free call. Nothing goes to a referrer from Referral Health until your first pick is confirmed on that call.</p>${list}${disc}
+      + `<div class="wrap page"><p class="intro">Tick the clinics you want contacted first. Next, you choose who contacts them.</p>${list}${disc}
         <div class="next pick-next"><div class="next-side"><div class="pick-count">${lead}${fail}</div><div class="next-act">${primary}</div><div class="pick-mail">${mail}</div></div></div>${footer()}</div>`;
   }
   function viewWho() {
     const r = rep(); if (!r) { go('p1'); return ''; }
     if (active()) return toReceived();
     if (!pickCount()) { go('choose'); return ''; }
-    const means = ['First, a person from Referral Health calls you, within one business day. The call is free.', 'On the call, you confirm or change your first pick.', 'Nothing goes to a referrer from Referral Health until that pick is confirmed.'];
     const tiers = r.quiet.length ? `<section class="who-tiers"><h3 class="h3">How much help does your practice need?</h3>
-      <div class="tier-list"><p class="tier-row"><span class="strong">Keep your practice in front of referrers:</span> Referral Health posts about you on social media.</p><p class="tier-row"><span class="strong">Reach more referrers:</span> Referral Health also emails a newsletter to your referrers and others who could refer to you.</p><p class="tier-row"><span class="strong">Talk face to face:</span> a consultant also visits the referrers you choose.</p></div><p class="caption muted">Each level includes the one before and is paid for by subscription. A person from Referral Health can help you work out which suits you on the call.</p></section>` : '';
-    return band({ screen: 'who', title: 'Who should contact these referrer clinics?', line: 'Referral Health can do it for you. It starts with a free call to your practice, and the call does not sign you up.', back: ['Pick referrer clinics', 'choose'] })
+      <p class="tier-lead">Whatever you choose, Referral Health contacts the clinics you picked for you. On top of that, it depends on what else would help:</p><div class="tier-list"><p class="tier-row"><span class="strong">Keep your practice in front of referrers:</span> Referral Health posts about you on social media.</p><p class="tier-row"><span class="strong">Reach more referrers:</span> Referral Health also emails a newsletter to your referrers and others who could refer to you.</p><p class="tier-row"><span class="strong">Talk face to face:</span> a consultant also visits the referrers you choose.</p></div><p class="caption muted">You choose this after the call. Each level includes the one before and is paid for by subscription.</p></section>` : '';
+    return band({ screen: 'who', title: 'Who should contact these referrer clinics?', line: 'Referral Health can do it for you, or your practice can do it itself.', back: ['Pick referrer clinics', 'choose'] })
       + `<div class="wrap page"><div class="who-layout"><div class="who-story">${fpLockup(true)}
         <section class="who-lead"><h2 class="h2">Referral Health contacts them for you</h2><p>Your practice does not have to find the time to contact the clinics you picked. Referral Health does it for you, as part of a paid level of service.</p></section>
-        <section class="who-means questions"><h2 class="h2">What this means for your practice</h2><ol>${means.map((t, i) => `<li><span>${i + 1}</span>${esc(t)}</li>`).join('')}</ol></section>
         ${tiers}
         <section class="who-other"><h3 class="h3">Your practice can contact these clinics itself</h3><p>If you would rather do it yourselves, your first pick is kept and nobody from Referral Health contacts these clinics. You can ask Referral Health to do it later.</p></section>
-        </div><div class="who-actions"><div class="who-bar-cluster">${btn('primary', 'Have Referral Health contact them', 'who-ask')}${btn('outline', 'Contact them yourselves', 'who-self', { id: 'who-self' })}<div class="who-later">${btn('outline', 'Not now', 'not-now', { id: 'who-later', describedby: 'who-later-note' })}<p class="small muted who-bar-note" id="who-later-note">Your report and first pick are kept. Nobody from Referral Health will contact you or these clinics.</p></div></div></div></div>${footer()}</div>`;
+        </div><div class="who-actions"><div class="who-bar-cluster"><div class="who-rh">${btn('primary', 'Have Referral Health contact them', 'who-ask', { describedby: 'who-setup' })}<p class="small who-setup-lead">Referral Health sets it up in three steps:</p>${setupList({ compact: true, id: 'who-setup' })}</div><div class="who-later">${btn('outline', 'Contact them yourselves', 'who-self', { id: 'who-self', describedby: 'who-self-note' })}<p class="small muted who-bar-note" id="who-self-note">Your practice contacts them in its own time. Your first pick is kept.</p></div><div class="who-later">${btn('outline', 'Not now', 'not-now', { id: 'who-later', describedby: 'who-later-note' })}<p class="small muted who-bar-note" id="who-later-note">Decide later. Your report and first pick are kept.</p></div></div></div></div>${footer()}</div>`;
   }
   function viewSelf() {
     const r = rep(); if (!r) { go('p1'); return ''; }
     if (active()) return toReceived();
     const s = pickSummary(r, P.picks);
     return band({ screen: 'will-contact', title: 'You’re done. Your practice will contact these referrer clinics.', line: 'Your first pick is kept.' })
-      + `<div class="wrap page"><p>Your practice will get in touch with the referrer clinics you picked.</p><p class="mt8">Nobody from Referral Health will contact you or these clinics unless you ask.</p><p class="mt8">Nothing is sent by Referral Health.</p><p class="mt8">You can close this page.</p>
+      + `<div class="wrap page"><p>Nobody from Referral Health will contact you or these clinics unless you ask.</p><p class="mt8">You can close this page.</p>
         <p class="muted mt8">To come back, open this page on this device. From anywhere else, use the link Referral Health emails you.</p>
         ${s.n ? `<div class="mt40">${fpLockup(false)}</div>` : ''}
         <div class="mt40 self-mail">${mailPattern({ opener: 'primary', send: 'primary' })}</div>
         <p class="inline mt40 slice-quiet">${link('View my report', 'go', 'report')}${link('Change my first pick', 'change-pick')}${link('Have Referral Health contact them instead', 'ask-later')}</p>${footer()}</div>`;
   }
   /* ---------- D1 Request a call (step 4) ---------- */
+  // The three set-up steps (decision 36, amended). Same labels everywhere; statuses and detail vary by screen.
+  const SETUP = ['A free call to confirm the clinics', 'You choose how much help you need', 'Referral Health contacts the clinics'];
+  const SETUP_NEXT = ['', 'After the call. You do not decide on the call.', 'Only the clinics you confirm. Nothing goes out before then.'];
+  function setupList(opts) {
+    const o = opts || {}, labels = SETUP.slice();
+    if (o.noPick) labels[0] = 'A free call to choose the clinics';
+    return `<ol class="setup${o.compact ? ' compact' : ''}"${o.id ? ` id="${o.id}"` : ''}>${labels.map((l, i) => {
+      const st = o.status ? o.status[i] : '';
+      const ln = o.lines && i > 0 ? o.lines[i] : null;
+      const more = o.compact ? '' : i === 0 ? (o.detail || []).map((t) => `<p>${esc(t)}</p>`).join('') : ln === '' ? '' : `<p>${esc(ln != null ? ln : SETUP_NEXT[i])}</p>`;
+      return `<li${['Now', 'Requested', 'Booked', 'Under way'].includes(st) || /^Stopped/.test(st) ? ' class="on"' : ''}><span class="setup-n" aria-hidden="true">${i + 1}</span><div><p class="setup-l">${esc(l)}</p>${st ? `<p class="setup-st">${esc(st)}</p>` : ''}${more}</div></li>`;
+    }).join('')}</ol>`;
+  }
   function timeline(stages) { return `<div class="questions"><h3>What happens next</h3><ol>${stages.map((t, i) => `<li><span>${i + 1}</span>${esc(t)}</li>`).join('')}</ol></div>`; }
   function viewD1() {
     const r = rep(); if (!r) { go('p1'); return ''; }
+    if (postCall()) return toReceived();
     // While a request is live this form only changes it or cancels it, however the person got here.
     if (active() && P.change !== 'request') { P.change = 'request'; P.pickReturn = null; if (!P.d1.name) Object.assign(P.d1, clone(P.request.fields), { errs: {}, notSent: false, fails: 0 }); }
     const d = P.d1, e = d.errs, lock = d.sending, changeMode = P.change === 'request';
     const nobody = !r.quiet.length;
-    const talkOnly = nobody && !pickCount();
+    const talkOnly = nobody && !pickCount(), noPick = !talkOnly && !pickCount();
     // An address already given for the emailed link fills the contact field, once.
     if (!d.contact && !d.contactFilled && P.copy.sent) { d.contact = P.copy.sent; d.contactFilled = true; }
-    const stages = talkOnly
-      ? ['A person from Referral Health gets in touch within one business day of your request.', 'On the call, you talk through your report.', 'Afterwards, a written summary arrives by email.']
-      : ['A person from Referral Health gets in touch within one business day of your request.', 'On the call, you confirm or change your first pick and what one referral is worth to your practice. Nothing goes to a referrer from Referral Health until that pick is confirmed.', 'You talk through how much help suits your practice, from social media posts to in-person visits by a consultant. That help is paid for by subscription, and you do not need to decide on the call.', 'Afterwards, a written summary with the estimate arrives by email.'];
+    const stages = ['A person from Referral Health gets in touch within one business day of your request.', 'On the call, you talk through your report.', 'Afterwards, a written summary arrives by email.'];
+    const steps1 = talkOnly ? '' : setupList({ noPick, status: [changeMode ? 'Requested' : 'Now', 'To come', 'To come'], detail: ['A person from Referral Health gets in touch within one business day of your request.', noPick ? 'On the call, you choose the clinics together and what one referral is worth to your practice.' : 'On the call, you confirm or change your first pick and what one referral is worth to your practice.', 'You talk through how much help suits your practice.', 'Afterwards, a written summary with the estimate arrives by email.'] });
     // Kept outside the request form, so the emailed-link form is never nested inside it.
     const notSent = d.notSent ? `<div class="alert" role="alert"><p class="a1 err">Request not sent</p><p>We could not send your request. Your details and first pick are still here. Try again.</p>${d.fails >= 2 ? `<p>${pickCount() ? 'Still not sending. Email your report and first pick so they are not lost.' : 'Still not sending. Email your report so it is not lost.'}</p><div class="mt16">${mailPattern({ opener: 'link', send: 'outline' })}</div>` : ''}</div>` : '';
     const updated = changeMode && P.updateLine ? `<p class="status" role="status">${esc(P.updateLine)}</p>` : '';
     const changeFail = changeMode && P.sendFail ? '<p class="err" role="alert">We could not send your change to Referral Health. It is kept here. Try again.</p>' : '';
-    const cancelBox = P.confirmCancel ? `<div class="confirm" role="alertdialog" aria-labelledby="cc-h" aria-describedby="cc-b"><p class="strong" id="cc-h">Cancel your call request?</p><p class="muted" id="cc-b">Nobody from Referral Health will call. ${talkOnly ? 'Your report is kept, and you can ask for a free call again at any time.' : 'Your report and first pick are kept, and you can still have Referral Health contact these clinics later.'}</p><p class="acts">${link('Keep my request', 'keep-request')}${link('Cancel it', 'cancel-request')}</p></div>` : '';
+    const cancelBox = P.confirmCancel ? `<div class="confirm" role="alertdialog" aria-labelledby="cc-h" aria-describedby="cc-b"><p class="strong" id="cc-h">Cancel your request?</p><p class="muted" id="cc-b">${talkOnly ? 'Nobody from Referral Health will call. Your report is kept, and you can ask for a free call again at any time.' : noPick ? 'Nobody from Referral Health will call, and Referral Health will not contact any clinics. Your report is kept.' : 'Nobody from Referral Health will call, and Referral Health will not contact these clinics. Your report and first pick are kept.'}</p><p class="acts">${link('Keep my request', 'keep-request')}${link('Cancel it', 'cancel-request')}</p></div>` : '';
     const primaryLabel = lock ? 'Sending…' : changeMode ? 'Save changes' : d.notSent ? 'Try again' : 'Ask for the free call';
-    const back = changeMode ? ['Your call from Referral Health', 'received'] : talkOnly || P.d1From === 'report' ? ['Your report', 'report'] : P.d1From === 'will-contact' ? ['Your practice will contact them', 'will-contact'] : P.d1From === 'not-now' ? ['Your report and first pick', 'not-now'] : ['Who contacts them', 'who'];
-    return band({ screen: 'decision', title: changeMode ? 'Change your call request' : talkOnly ? 'A free call with Referral Health' : 'First, a free call from Referral Health', line: talkOnly ? 'Nobody has gone quiet, so there is no drop to value. The call is free.' : 'A person from Referral Health calls you to confirm your first pick and your estimate. Nothing goes to these clinics until your pick is confirmed.', back })
-      + `<div class="wrap page">${talkOnly ? '<p class="intro">Talk your report through with a person from Referral Health.</p>' : ''}<div class="split-even"><div>${timeline(stages)}${talkOnly ? '' : `<div class="block">${fpLockup(true)}</div>`}</div>
+    const back = changeMode ? [talkOnly ? 'Your call from Referral Health' : 'Your set-up', 'received'] : talkOnly || P.d1From === 'report' ? ['Your report', 'report'] : P.d1From === 'will-contact' ? ['Your practice will contact them', 'will-contact'] : P.d1From === 'not-now' ? [pickCount() ? 'Your report and first pick' : 'Your report', 'not-now'] : P.d1From === 'received' ? [pickCount() ? 'Your report and first pick' : 'Your report', 'received'] : ['Who contacts them', 'who'];
+    return band({ screen: 'decision', title: changeMode ? (talkOnly ? 'Change your call request' : 'Change your request') : talkOnly ? 'A free call with Referral Health' : noPick ? 'Setting up Referral Health to contact referrers' : 'Setting up Referral Health to contact them', line: talkOnly ? 'Nobody has gone quiet, so there is no drop to value. The call is free.' : 'It takes three steps. The first is a free call with a person from Referral Health.', back })
+      + `<div class="wrap page">${talkOnly ? '<p class="intro">Talk your report through with a person from Referral Health.</p>' : ''}<div class="split-even"><div>${talkOnly ? timeline(stages) : steps1}${talkOnly ? '' : `<div class="block">${fpLockup(noPick ? 'empty' : true)}</div>`}</div>
       <div>${updated}${notSent}<form class="form${notSent || updated ? ' mt40' : ''}" data-form="d1" novalidate aria-busy="${lock}">
         ${field({ id: 'd1-name', label: 'Your name', bind: 'P.d1.name', value: d.name, err: e.name, autocomplete: 'name', disabled: lock, live: 1 })}
         ${field({ id: 'd1-practice', label: 'Practice name', bind: 'P.d1.practice', value: d.practice, err: e.practice, autocomplete: 'organization', disabled: lock, live: 1 })}
@@ -622,24 +645,92 @@
         ${field({ id: 'd1-best', label: 'Best time to call (optional)', bind: 'P.d1.best', value: d.best, disabled: lock })}
         ${changeFail}
         <div class="mt16">${btn('primary', primaryLabel, null, { type: 'submit', busy: lock })}</div>
-        ${changeMode ? (P.confirmCancel ? cancelBox : `<p>${link('Cancel my call request', 'ask-cancel')}</p>`) : `<p class="inline">${link('Not now', 'not-now')}<span class="small muted">Nothing is sent and nobody from Referral Health will call.</span></p>`}
+        ${changeMode ? (P.confirmCancel ? cancelBox : `<p>${link(talkOnly ? 'Cancel my call request' : 'Cancel my request', 'ask-cancel')}</p>`) : talkOnly ? `<p class="inline">${link('Not now', 'not-now')}<span class="small muted">Nothing is sent and nobody from Referral Health will call.</span></p>` : ''}
       </form></div></div>${footer()}</div>`;
   }
+  const clinicLock = (head, sl) => `<div class="fp-lock"><div class="fp-head"><h3 class="h3">${esc(head)}</h3></div><div class="list">${sl.map((c) => `<div class="fp-row"><p class="strong">${esc(c.name)}</p>${c.all ? `<p class="small muted">${esc(c.people.length < c.all ? `${c.people.length} of ${plural(c.all, 'person', 'people')}` : plural(c.all, 'person', 'people'))}</p>` : ''}</div>`).join('')}</div></div>`;
   /* ---------- Endings ---------- */
   function viewD2() {
-    if (P.request && P.request.cancelled) { location.replace('#not-now'); return ''; }
+    if (P.request && P.request.cancelled && !P.request.stopped) { location.replace('#not-now'); return ''; }
     if (!P.request) { go('decision'); return ''; }
-    const req = P.request.fields;
-    const nobody = !rep().quiet.length;
+    const req = P.request.fields, r = rep();
+    const nobody = !r.quiet.length;
     const talkOnly = nobody && !pickCount();
-    const stages = talkOnly
-      ? [`A person from Referral Health gets in touch within one business day, on ${req.contact}.`, 'On the call, you talk through your report.', 'Afterwards, a written summary arrives by email.']
-      : [`A person from Referral Health gets in touch within one business day, on ${req.contact}.`, 'On the call, you confirm or change your first pick and what one referral is worth to your practice. Nothing goes to a referrer from Referral Health until that pick is confirmed.', 'You talk through how much help suits your practice. That help is paid for by subscription, and you do not need to decide on the call.', 'Afterwards, the person you spoke to emails you a written summary with the estimate.'];
-    return band({ screen: 'received', title: 'You’re done. Referral Health will call you.', line: 'There is nothing more to do. You can close this page.' })
-      + `<div class="wrap page">${P.updateLine ? `<p class="status" role="status">${esc(P.updateLine)}</p>` : ''}<div class="split-even"><div>${timeline(stages)}</div>
-      <div>${pickCount() ? fpLockup(false) : ''}<p${pickCount() ? ' class="mt24"' : ''}>Nothing goes to a referrer from Referral Health, and nobody visits, until the shortlist is confirmed and you say so.</p>
-        <div class="block"><h3>Optional</h3><p class="muted">If your report used Referral Health’s average, have a rough figure ready for what one referral is worth to your practice.</p></div></div></div>
-      <div class="next"><div><p class="muted">You can come back on this device to view your report or change your request.</p></div><div class="next-act slice-quiet">${link('View my report', 'go', 'report')}${link('Change my request', 'change-request')}</div></div>${footer()}</div>`;
+    const noPick = !talkOnly && !pickCount();
+    const k = teamK(), ps = pStage(), post = postCall() || ps === 'stopped';
+    const b = k && k.booking, bAt = b ? `${longDay(b.date)}, ${b.time}` : '', bBy = b ? String(b.channel).toLowerCase() : '';
+    const heldDay = k && k.held ? longDay(k.held) : '', sentDay = k && k.sum.sent ? longDay(k.sum.sent.at) : '', fuDay = k && k.followupDue ? longDay(k.followupDue) : '';
+    const missed = k && k.dnhCall ? longDay(k.dnhCall) : '';
+    const confirmedNow = !!(k && k.rec && k.recDone && k.rec.status === 'Confirmed with the practice');
+    // The team's recorded stage sets the title, band and set-up list (decision 38).
+    let title = talkOnly ? 'You’re done. Referral Health will call you.' : 'Set-up has started. Referral Health will call you.';
+    let line = talkOnly ? 'There is nothing more to do. You can close this page.' : 'There is nothing more to do now. You can close this page.';
+    let status = ['Requested', 'To come', 'To come'], lines = [null, null, null];
+    let first = `A person from Referral Health gets in touch within one business day, on ${req.contact}.`;
+    const what = k && k.dnhWhat;
+    if ((ps === 'teamnotnow' || ps === 'noshow-notnow') && !P.levelAsk) {
+      const s = pickSummary(r, P.picks), sl0 = k && k.held ? shortList(k) : [];
+      const said = ps === 'teamnotnow' ? 'You told Referral Health to wait.' : what && what !== 'No-show' ? 'Your call did not go ahead.' : 'Referral Health could not reach you for your call.';
+      // After a held call the call and the clinics still stand: coming back picks up at choosing a level (decision 44).
+      const lock = sl0.length ? clinicLock(k.rec.status === 'Confirmed with the practice' ? 'Your confirmed clinics' : 'Your shortlist · not yet confirmed', sl0) : s.n ? fpLockup(false) : '';
+      const again = ps === 'teamnotnow' && !talkOnly ? link('Talk to Referral Health about how much help you need', 'ask-level') : link(s.n ? 'Have Referral Health contact these clinics' : talkOnly ? 'Talk your report through with Referral Health' : 'Have Referral Health contact your quiet referrers', 'request-again');
+      return band({ screen: 'received', title: lock ? 'Your report and clinics are yours to keep.' : 'Your report is yours to keep.', line: 'Nobody from Referral Health will contact you or these clinics.' })
+        + `<div class="wrap page"><p>${esc(said)}</p><div class="mt40">${lock}</div><div class="next"><div class="inline slice-quiet">${link('View my report', 'go', 'report')}${again}</div></div>${footer()}</div>`;
+    }
+    if (P.levelAsk && k && !k.levelAsked) {
+      // Decision 44: the practice asks to choose a level; no second free call.
+      const sl0 = shortList(k);
+      return band({ screen: 'received', title: 'Pick up where you left off', line: 'Your call and your clinics still stand, so there is no second free call.' })
+        + `<div class="wrap page"><div class="split-even"><div>${setupList({ noPick: false, status: ['Done', 'Next', 'To come'], detail: [`Call held ${heldDay}.`], lines: [null, `Referral Health gets in touch within one business day, on ${req.contact}.`, null] })}
+        ${P.levelFail ? '<p class="err mt24" role="alert">We could not send this to Referral Health. Nothing has changed. Try again.</p>' : ''}<div class="form-end mt40">${btn('primary', 'Ask for the follow-up call', 'level-send')}${link('Not now', 'level-cancel')}</div></div>
+        <div>${sl0.length ? clinicLock(k.rec.status === 'Confirmed with the practice' ? 'Your confirmed clinics' : 'Your shortlist · not yet confirmed', sl0) : ''}</div></div>${footer()}</div>`;
+    }
+    if (ps === 'levelask') { title = 'Referral Health will call you about how much help you need.'; line = 'There is nothing more to do now.'; status = ['Done', 'Now', 'To come']; lines = [`Call held ${heldDay}.`, `You asked ${longDay(k.levelAsked)}. Referral Health gets in touch within one business day, on ${req.contact}.`, null]; }
+    if (ps === 'booked') { title = talkOnly ? 'Your call is booked.' : 'Set-up has started. Your call is booked.'; if (talkOnly) line = `${bAt}, by ${bBy}. There is nothing to do now.`; status[0] = 'Booked'; first = `Your call is booked for ${bAt}, by ${bBy}.`; }
+    if (ps === 'dnh-follow' || ps === 'dnh-rebook') {
+      // The line matches what happened: a move was agreed; a no-show or a call called off did not go ahead.
+      const moved = what === 'Moved to another time';
+      title = moved ? 'Your call is moving to another time.' : 'Your call did not go ahead.';
+      line = ps === 'dnh-follow' ? `Referral Health will be in touch on ${fuDay}. There is nothing to do now.` : 'Referral Health will be in touch to find another time.';
+      first = moved ? (ps === 'dnh-follow' ? `As agreed, Referral Health will find another time for your call and be in touch on ${fuDay}.` : 'As agreed, Referral Health will be in touch to find another time for your call.')
+        : ps === 'dnh-follow' ? `Your call on ${missed} did not go ahead. Referral Health will be in touch on ${fuDay}.` : `Your call on ${missed} did not go ahead. Referral Health will be in touch to find another time.`;
+    }
+    if (ps === 'held') { title = 'Your call is done. Your summary comes next.'; line = 'There is nothing more to do now.'; status = ['Done', 'To come', 'To come']; lines = [`Call held ${heldDay}.`, 'After your summary arrives by email.', null]; }
+    if (ps === 'summary') { title = 'Your summary is in your email.'; line = talkOnly ? 'There is nothing more to do now.' : `Choose how much help you need on the follow-up call on ${fuDay}, or reply to your summary email.`; status = ['Done', 'Now', 'To come']; lines = [`Call held ${heldDay}.`, `Summary sent ${sentDay}. Referral Health follows up on ${fuDay}.`, null]; }
+    if (ps === 'signed' || ps === 'signed-blocked' || ps === 'started') {
+      const tier = k.level.tier, chosen = `Chosen ${longDay(k.level.at)}: ${TIER_SCREEN[tier]}`;
+      status = ['Done', 'Done', ps === 'started' ? 'Under way' : 'Now'];
+      lines = [`Call held ${heldDay}.`, chosen, ps === 'started' ? `Since ${longDay(k.job.started.at)}.` : ps === 'signed' ? `Starts by ${longDay(k.job.date)}. Only your confirmed clinics.` : 'Starts once your clinics are confirmed with you.'];
+      title = ps === 'started' ? 'Referral Health is contacting your confirmed clinics.' : ps === 'signed' ? `Referral Health starts contacting your confirmed clinics by ${longDay(k.job.date)}.` : 'Referral Health starts once your clinics are confirmed.';
+      line = ps === 'signed-blocked' ? 'Referral Health will confirm them with you first.' : 'There is nothing more to do now.';
+    }
+    if (ps === 'stopped') {
+      const at = longDay(P.request.stoppedAt);
+      title = 'You stopped the set-up.'; line = `Nobody from Referral Health will contact you or ${confirmedNow ? 'your confirmed clinics' : 'these clinics'}. Your report stays here.`;
+      const done = k ? [!!k.held, !!k.level, !!(k.job && k.job.started)] : [false, false, false];
+      const cur = done.indexOf(false);
+      status = done.map((d, i) => (d ? 'Done' : i === cur ? `Stopped ${at}` : 'Will not start'));
+      lines = [k && k.held ? `Call held ${heldDay}.` : null, k && k.level ? `Chosen ${longDay(k.level.at)}: ${TIER_SCREEN[k.level.tier]}` : null, null].map((l, i) => (done[i] ? l : ''));
+    }
+    const stages = [first, 'On the call, you talk through your report.', 'Afterwards, a written summary arrives by email.'];
+    if (talkOnly && post) { if (ps === 'held') { title = 'Your call is done. Your summary comes next.'; line = 'There is nothing more to do now.'; } }
+    const detail = lines[0] != null ? [lines[0]] : [first, noPick ? 'On the call, you choose the clinics together and what one referral is worth to your practice.' : 'On the call, you confirm or change your first pick and what one referral is worth to your practice.', 'You talk through how much help suits your practice.', 'Afterwards, the person you spoke to emails you a written summary with the estimate.'];
+    const list = talkOnly ? (post ? '' : timeline(stages)) : setupList({ noPick, status, detail, lines });
+    // After the call the clinics are confirmed or not yet confirmed, and the pick can no longer change.
+    const sl = k && k.rec && post ? shortList(k) : [];
+    const confirmed = k && k.rec && k.recDone && k.rec.status === 'Confirmed with the practice';
+    const clinics = !post ? (pickCount() ? fpLockup(false) : '') : talkOnly ? ''
+      : `<div class="fp-lock"><div class="fp-head"><h3 class="h3">${confirmed ? 'Your confirmed clinics' : sl.length ? 'Your shortlist · not yet confirmed' : 'Your first pick · not yet confirmed'}</h3></div><div class="list">${(confirmed || sl.length ? sl.map((c) => ({ name: c.name, meta: c.people.length < c.all ? `${c.people.length} of ${plural(c.all, 'person', 'people')}` : plural(c.all, 'person', 'people') })) : pickSummary(r, P.picks).clinics.map((c) => ({ name: c.name, meta: c.people.length ? (pickState(P.picks, c) === 'some' ? someOf(P.picks, c) : plural(c.people.length, 'person', 'people')) : '' }))).map((c) => `<div class="fp-row"><p class="strong">${esc(c.name)}</p>${c.meta ? `<p class="small muted">${esc(c.meta)}</p>` : ''}</div>`).join('')}</div></div>`;
+    const rough = !talkOnly && !post ? `<div class="block${pickCount() ? '' : ' mt0'}"><h3>Optional</h3><p class="muted">If your report used Referral Health’s average, have a rough figure ready for what one referral is worth to your practice.</p></div>` : '';
+    const stopBox = P.confirmStop ? `<div class="confirm mt24" role="alertdialog" aria-labelledby="st-h" aria-describedby="st-b"><p class="strong" id="st-h">Stop the set-up?</p><p class="muted" id="st-b">Referral Health will not follow up or contact ${confirmedNow ? 'your confirmed clinics' : 'these clinics'}. Your report stays here.</p>${P.stopFail ? '<p class="err" role="alert">We could not send this to Referral Health. Nothing has changed. Try again.</p>' : ''}<p class="acts">${link('Keep the set-up', 'keep-setup')}${link('Stop it', 'stop-setup')}</p></div>` : `<p class="mt24">${link('Stop the set-up', 'ask-stop')}</p>`;
+    const canStop = postCall() && !talkOnly;
+    const next = ps === 'stopped' ? `<div class="next"><div></div><div class="next-act slice-quiet">${link('View my report', 'go', 'report')}</div></div>`
+      : post ? ''
+      : `<div class="next"><div><p class="muted">You can come back on this device to view your report or change your request.</p></div><div class="next-act slice-quiet">${link('View my report', 'go', 'report')}${link('Change my request', 'change-request')}</div></div>`;
+    return band({ screen: 'received', title, line })
+      + `<div class="wrap page">${P.updateLine && !post ? `<p class="status" role="status">${esc(P.updateLine)}</p>` : ''}<div class="split-even"><div>${list}${canStop ? stopBox : ''}</div>
+      <div>${clinics}${rough}</div></div>
+      ${next}${footer()}</div>`;
   }
   function viewN1() {
     const r = rep(); if (!r) { go('p1'); return ''; }
@@ -648,7 +739,7 @@
     const talk = !r.quiet.length && !s.n;
     const again = s.n ? 'Have Referral Health contact these clinics' : talk ? 'Talk your report through with Referral Health' : 'Have Referral Health contact your quiet referrers';
     const againLine = s.n ? 'You can have Referral Health contact these clinics at any time, from here or from your report.' : talk ? 'You can talk your report through with Referral Health at any time, on a free call, from here or from your report.' : 'You can have Referral Health contact your quiet referrers at any time, from here or from your report.';
-    return band({ screen: 'not-now', title: s.n ? 'You’re done. Your report and first pick are yours to keep.' : 'You’re done. Your report is yours to keep.', line: P.cancelledLine ? 'Your call request is cancelled. Nobody from Referral Health will call.' : s.n ? 'Nobody from Referral Health will contact you or these clinics.' : 'Nobody from Referral Health will contact you.' })
+    return band({ screen: 'not-now', title: s.n ? 'You’re done. Your report and first pick are yours to keep.' : 'You’re done. Your report is yours to keep.', line: P.cancelledLine ? (talk ? 'Your call request is cancelled. Nobody from Referral Health will call.' : s.n ? 'Your set-up is cancelled. Nobody from Referral Health will call you or contact these clinics.' : 'Your set-up is cancelled. Nobody from Referral Health will call you or contact any clinics.') : s.n ? 'Nobody from Referral Health will contact you or these clinics.' : 'Nobody from Referral Health will contact you.' })
       + `<div class="wrap page">${s.n ? fpLockup(false) : ''}
         <p${s.n ? ' class="mt40"' : ''}>${againLine}</p><p class="mt8">To come back, open this page on this device. From anywhere else, use the link Referral Health emails you.</p><p class="mt8">You can close this page.</p>
         <div class="mt40">${mailPattern({ opener: 'primary', send: 'primary' })}</div>
@@ -670,8 +761,9 @@
     return (Math.floor(days / 7) * 5 + (days % 7)) * BIZN + off;
   }
   function fromBiz(i) { const days = Math.floor(i / BIZN), off = i - days * BIZN; return new Date(2026, 9, 26 + Math.floor(days / 5) * 7 + (days % 5), 8, 30 + off).getTime(); }
-  // Every item keeps its own dates and times; only "now" moves. (Seeded items used to shift with the clock; that made due times disagree.)
-  const liveD = () => 0;
+  // Untouched seeded items move by whole working days with the clock, so their times of day and the gaps between them stay as seeded.
+  // (Shifting by minutes made due times disagree; whole days do not.)
+  const liveD = () => { if (!S.clockMs) return 0; const days = Math.floor(bizIndex(now()) / BIZN) - Math.floor(bizIndex(BASE()) / BIZN); return days > 0 ? days * BIZN : 0; };
   const shiftBy = (ms, d) => (d ? fromBiz(bizIndex(ms) + d) : ms);
   const DAYRX = /\b(?:(Mon|Tue|Wed|Thu|Fri|Sat|Sun) )?(\d{1,2}) (Oct|Nov|Dec)(?:, (\d{1,2}:\d{2} [ap]m))?( 2026)?|\btoday, (\d{1,2}:\d{2} [ap]m)/g;
   // Shift every date in a seeded string by d working minutes. A date with no time sits at "anchor" (or the first shown time of day).
@@ -692,27 +784,81 @@
   function reseat() {
     const T = S.T; if (!T) return; const d = liveD();
     D.peter.practices.forEach((p) => { const pr = T.pr[p.id]; if (!pr || pr.touched || pr.delta === d) return; const f = seedPractice(p, d); SEED_KEYS.forEach((k) => { pr[k] = f[k]; }); if (f.sum.sent) pr.sum.sent = f.sum.sent; if (p.stage === 'followup' && pr.rec) pr.rec.nextDate = f.rec.nextDate; pr.delta = d; });
+    // A seeded follow-up meant to be due is due on the shown day, never in the past (finding 16).
+    D.peter.practices.forEach((p) => { const pr = T.pr[p.id]; if (p.stage !== 'followup' || !pr || pr.touched || !pr.followupDue) return; const td = fmtDay(now()); if (pr.followupDue !== td) { pr.followupDue = td; pr.outcome = { type: 'Follow-up due', date: td }; if (pr.rec) pr.rec.nextDate = `${td} 2026`; } });
     const H = T.hand; if (!H.holder && !H.released && !H.cannot && !H.stopped) H.delta = d;
   }
-  const handD = () => 0;
+  const handD = () => liveD();
   const noYear = (s) => String(s || '').replace(/ \d{4}$/, '');
   const shortDT = (s) => { const ms = parseDT(s); return ms ? `${DAYS[new Date(ms).getDay()]} ${fmtTime(ms)}` : s; };
   const bookingMs = (b) => b ? parseDT(`${noYear(b.date)}, ${b.time}`) : null;
-  function emptySum(to) { return { to: to || '', opening: E.opening, closing: E.closing, sending: false, sent: null, failed: false, toErr: '' }; }
+  // Levels of service (decision 42: every level includes contacting the clinics directly). Tier names are team side only (decision 34).
+  const TIERS = ['Tier A', 'Tier B', 'Tier C'];
+  const TIER_LINE = { 'Tier A': 'Contacting the clinics, plus social posts', 'Tier B': 'Contacting the clinics, social posts and a newsletter', 'Tier C': 'Contacting the clinics, social posts, a newsletter and visits' };
+  const TIER_OPT = { 'Tier A': 'Tier A · Contact and social posts', 'Tier B': 'Tier B · Contact, posts and a newsletter', 'Tier C': 'Tier C · Contact, posts, newsletter and visits' };
+  // Decision 43: a level is described by what Referral Health does, never by a name or a need label.
+  const TIER_DOES = { 'Tier A': 'contacts your confirmed clinics and posts about you on social media', 'Tier B': 'contacts your confirmed clinics, posts about you on social media and emails a newsletter to your referrers and others who could refer to you', 'Tier C': 'contacts your confirmed clinics, posts about you on social media, emails a newsletter and visits the clinics in person' };
+  const weDo = (t) => TIER_DOES[t].replace(/\bcontacts\b/, 'contact').replace(/\bposts\b/, 'post').replace(/\bemails\b/, 'email').replace(/\bvisits\b/, 'visit');
+  const TIER_EMAIL = Object.fromEntries(Object.keys(TIER_DOES).map((t) => [t, `We ${weDo(t)}.`]));
+  const TIER_SCREEN = Object.fromEntries(Object.keys(TIER_DOES).map((t) => [t, `Referral Health ${TIER_DOES[t]}.`]));
+  const TIER_TALKED = { 'Tier A': 'Contacting your confirmed clinics and posting about you on social media.', 'Tier B': 'Contacting your confirmed clinics, posting about you on social media and emailing a newsletter to your referrers and others who could refer to you.', 'Tier C': 'Contacting your confirmed clinics, posting about you on social media, emailing a newsletter and visiting the clinics in person.' };
+  const NEEDS = ['Time to contact the clinics', 'Being seen by referrers', 'Reaching more referrers', 'Talking face to face'];
+  const DAYS_L = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], MONS_L = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const dayMs = (s) => (s && s !== 'earlier' ? parseDT(`${noYear(String(s).split(',')[0])}, 12:00 am`) : null);
+  const fmtLong = (ms) => { const d = new Date(ms); return `${DAYS_L[d.getDay()]} ${d.getDate()} ${MONS_L[d.getMonth()]}`; };
+  const longDay = (s) => { const ms = dayMs(s); return ms ? fmtLong(ms) : String(s || ''); };
+  const shortD = (s) => { const ms = dayMs(s); if (!ms) return ''; const d = new Date(ms); return `${d.getDate()} ${MONS[d.getMonth()]}`; };
+  const lowerFirst = (s) => s.charAt(0).toLowerCase() + s.slice(1);
+  const chanFor = (c) => (c && isEmail(c) ? 'Email' : 'Phone');
+  // The request's people and contact (Kellaway only: seeded practices hold no request details).
+  function reqInfo(pr) {
+    const f = pr && pr.isK && P.request ? P.request.fields : null;
+    if (!f) return null;
+    const takes = f.someone && f.otherName ? f.otherName : f.name, takesC = f.someone && f.otherContact ? f.otherContact : f.contact;
+    return { asked: f.name, askedC: f.contact, takes, takesC, best: f.best, diff: takes !== f.name };
+  }
+  const reqNames = (pr) => { const q = reqInfo(pr); return q ? (q.diff ? [q.takes, q.asked] : [q.takes]) : []; };
+  const uniq = (a) => a.filter((v, i) => v && a.indexOf(v) === i);
+  const splitNames = (s) => String(s || '').split(',').map((v) => v.trim()).filter((v) => v && v !== 'Not given');
+  // What the practice chose (Home rows and the band lead line).
+  function choiceLine(pr) {
+    // Once the call has a shortlist, its count is the count; before that, the first pick's.
+    const r = prReport(pr), n = pr.rec && pr.rec.short && Object.keys(pr.rec.short).length ? shortList(pr).length : pickSummary(r, prPicks(pr)).n;
+    if (!r.quiet.length && !n) return 'Wants a call about the report';
+    if (!n) return 'Wants Referral Health to contact clinics · none picked yet';
+    return `Wants Referral Health to contact ${plural(n, 'clinic', 'clinics')}`;
+  }
+  const isTalk = (pr) => { const r = prReport(pr); return !r.quiet.length && !pickSummary(r, prPicks(pr)).n; };
+  // The confirmed shortlist from record D.
+  function shortList(pr) {
+    const x = pr.rec, r = prReport(pr); if (!x) return [];
+    return Object.keys(x.short).filter((n) => x.short[n].on).map((n) => { const c = r.byName[n] || { people: [] }; return { name: n, people: c.people.filter((p) => x.short[n].people[p.name] !== false).map((p) => p.name), all: c.people.length }; });
+  }
+  const confirmedN = (pr) => shortList(pr).length;
+  function openingFor(pr) { return `Thank you for your time on ${pr.held && pr.held !== 'earlier' ? longDay(pr.held) : E.callDate}. Here is what we covered, in writing.`; }
+  function emptySum(to) { return { to: to || '', opening: '', closing: E.closing, sending: false, sent: null, failed: false, toErr: '' }; }
+  function attendeeOpts(pr) { return uniq(splitNames(pr.booking && pr.booking.attends).concat(reqNames(pr), (pr.rec && pr.rec.fpSel) || [])); }
   function newRecFor(pr) {
     const r = prReport(pr), picks = prPicks(pr);
     const short = {};
     r.quiet.concat(r.clinics.filter((c) => !r.quiet.includes(c) && pickState(picks, c) !== 'off')).forEach((c) => { short[c.name] = { on: pickState(picks, c) !== 'off', people: Object.assign({}, (picks[c.name] || { people: {} }).people) }; });
-    return { open: 'A', channel: pr.booking ? pr.booking.channel : 'Phone', fromP: pr.booking && pr.booking.attends && pr.booking.attends !== 'Not given' ? pr.booking.attends : '', fromRH: pr.holder || S.T.signedIn,
-      corr: [], corrPick: '', noCorr: true, count: String(r.count), countReason: '', value: '', notGiven: false, notGivenWhy: '', givenBy: '', override: false, estimate: '', worked: '', said: false,
-      short, status: '', plans: '', planNotes: '', questions: '', outcome: '', reason: '', nextStep: '', nextHolder: '', nextDate: '', showErr: false, touched: {} };
+    const fpSel = uniq(splitNames(pr.booking && pr.booking.attends).concat(pr.booking ? [] : reqNames(pr)));
+    return { open: 'A', channel: pr.booking ? pr.booking.channel : 'Phone', fpSel, fpElse: false, fpOther: '', fromRH: pr.holder || S.T.signedIn,
+      corr: [], corrPick: '', noCorr: true, count: String(r.count), countReason: '', value: '', notGiven: false, notGivenWhy: '', givenBy: '', givenOther: '', override: false, estimate: '', worked: '', said: false,
+      short, status: '', needs: [], level: 'Not yet', talked: [], planNotes: '', questions: '', outcome: '', reason: '', nextStep: '', nextHolder: '', nextDate: '', jobHolder: '', jobDate: '', showErr: false, touched: {} };
   }
+  const fpNames = (x) => (x.fpSel || []).concat(x.fpElse && x.fpOther && x.fpOther.trim() ? [x.fpOther.trim()] : []);
+  const givenName = (x) => (x.givenBy === 'Someone else' ? (x.givenOther || '').trim() : x.givenBy);
   function sampleRec(pr, upto) {
-    const x = newRecFor(pr), s = K.record, r = prReport(pr);
-    Object.assign(x, { channel: s.channel, fromP: s.fromPractice, fromRH: s.fromRH, corr: s.corrections.map((c) => ({ key: `${c.clinic} · ${c.person}`, type: c.type, note: c.note })), count: '32', countReason: s.countReason,
-      value: String(s.value), givenBy: s.givenBy, worked: s.worked, said: true });
+    const x = newRecFor(pr), s = K.record, r = prReport(pr), p0 = D.peter.practices.find((p) => p.id === pr.id) || {};
+    const who = pr.isK ? (attendeeOpts(pr).length ? attendeeOpts(pr) : reqNames(pr)) : [D.peter.seededAttendee];
+    const value = p0.value || s.value;
+    Object.assign(x, { channel: s.channel, fpSel: who.slice(), fromRH: pr.isK ? s.fromRH : (pr.holder || s.fromRH), corr: s.corrections.map((c) => ({ key: `${c.clinic} · ${c.person}`, type: c.type, note: c.note })), count: '32', countReason: s.countReason,
+      value: String(value), givenBy: who[0] || '', worked: s.worked.replace(money(s.value), money(value)), said: true });
     s.shortlistAdded.forEach((n) => { const c = r.byName[n]; if (c) { x.short[n] = { on: true, people: {} }; c.people.forEach((p) => { x.short[n].people[p.name] = true; }); } });
-    if (upto === 'all') Object.assign(x, { status: s.shortlistConfirmed, plans: s.plans, planNotes: s.planNotes, questions: s.questions, outcome: s.outcome, nextStep: s.nextStep, nextHolder: s.nextHolder, nextDate: s.nextDate });
+    // On leave until the new year, so not on the shortlist (matches the correction "Ruby Sato is on leave").
+    if (x.short['Bellbird Optical']) x.short['Bellbird Optical'].people['Ruby Sato'] = false;
+    if (upto === 'all') Object.assign(x, { status: s.shortlistConfirmed, level: s.level, talked: s.talked.slice(), planNotes: s.planNotes, questions: s.questions, outcome: s.outcome, nextStep: s.nextStep, nextHolder: s.nextHolder, nextDate: s.nextDate });
     x.open = upto === 'all' ? '' : 'D';
     return x;
   }
@@ -721,37 +867,55 @@
     const p = d ? Object.assign({}, p0, { received: sx(p0.received), claimed: sx(p0.claimed), attempts: (p0.attempts || []).map((a) => [sx(a[0])].concat(a.slice(1))), nextAttempt: sx(p0.nextAttempt), reached: sx(p0.reached),
       booking: p0.booking ? (() => { const x = sx(`${p0.booking.date}, ${p0.booking.time}`).split(', '); return Object.assign({}, p0.booking, { date: x[0], time: x[1] }); })() : null, held: sx(p0.held, fmtTime(BASE())),
       row: p0.row ? Object.assign({}, p0.row, { dueAt: sx(p0.row.dueAt), sub: sx(p0.row.sub) }) : p0.row, last: sx(p0.last), next: sx(p0.next), sent: sx(p0.sent, fmtTime(BASE())), status: sx(p0.status, fmtTime(BASE())), closedLine: sx(p0.closedLine, fmtTime(BASE())) }) : p0;
-    const today = d ? fmtDay(shiftBy(BASE(), d)) : 'Wed 18 Nov';
+    // A follow-up meant to be due is due on the shown day, never in the past (sample data finding 16).
+    const today = fmtDay(S && S.clockMs ? now() : BASE());
     const pr = { id: p.id, delta: d || 0, name: p.name, seed: true, holder: p.holder || null, received: p.received, claimed: p.holder ? { who: p.holder, at: p.claimed || '' } : null,
       attempts: (p.attempts || []).map((a) => a.slice()), nextAttempt: p.nextAttempt || null, reached: null, booking: p.booking || null, bookingSkipped: false, held: p.held || null,
       rec: null, recDone: null, sum: emptySum(''), cancelled: null, outcome: null, closed: p.closed ? (p.closedLine || p.status) : null, statusOverride: p.status || null,
-      history: [], changed: p.changed ? { at: '', items: [], ack: false, seeded: true } : null, area: 'Not checked', areaNote: '', isNew: false,
-      log: { out: '', ch: 'Phone', note: '', err: {} }, book: { date: '', time: '', channel: 'Phone', attends: '', err: {} }, editBooking: false,
-      dnh: { open: false, what: '', next: '', note: '', date: '', reason: '', err: {} }, confirm: null, card: null, refs: {}, row: p.row, last: p.last, next: p.next, followupDue: p.stage === 'followup' ? today : null };
+      history: [], changed: p.changed ? { at: p.changed.at, added: (p.changed.added || []).slice(), removed: (p.changed.removed || []).slice(), people: [], items: [], ack: false } : null, area: 'Not checked', areaNote: '', isNew: false,
+      log: { out: '', ch: 'Phone', next: 'Book the call', note: '', err: {} }, book: { date: '', time: '', channel: 'Phone', sel: [], else: false, other: '', err: {} }, editBooking: false,
+      dnh: { open: false, what: '', next: '', note: '', date: '', reason: '', err: {} }, confirm: null, card: null, refs: {}, row: p.row, last: p.last, next: p.next, followupDue: p.stage === 'followup' ? today : null,
+      level: null, job: null, tell: null, told: null, notNow: null, withdrew: null, fu: null };
     if (p.stage !== 'new' && p.stage !== 'claimed' && p.stage !== 'attempted' && p.stage !== 'closed') pr.reached = { at: '', channel: 'phone' };
     if (p.stage === 'booked' && p.reached) pr.reached = { at: p.reached, channel: 'phone' };
     // Seeded practices past a step without a sample date show that step as done, with no invented detail line.
     const past = ['record', 'summary', 'followup', 'closed'].includes(p.stage);
     if (past) { pr.claimed = pr.claimed || { who: p.holder, at: '' }; pr.reached = pr.reached || { at: '', channel: '' }; pr.bookedEarlier = !p.booking; pr.held = pr.held || 'earlier'; }
-    if (p.stage === 'closed') { pr.rec = sampleRec(pr, 'all'); pr.recDone = { who: p.holder, at: '' }; pr.sum.sent = { at: '', to: '' }; pr.outcome = { type: p.status, date: '' }; }
-    if (p.stage === 'record') { pr.rec = sampleRec(pr, 'all'); (p.recordMissing || []).forEach((f) => { if (f === 'plans') pr.rec.plans = ''; if (f === 'nextHolder') pr.rec.nextHolder = ''; if (f === 'nextDate') pr.rec.nextDate = ''; }); pr.rec.nextStep = 'Follow-up call'; pr.rec.open = 'E'; }
+    if (p.stage === 'closed') { pr.rec = sampleRec(pr, 'all'); pr.recDone = { who: p.holder, at: '' }; pr.sum.sent = { at: '', to: '' }; pr.outcome = { type: p.status, date: '' }; pr.rec.level = 'Not yet'; if (p.level) { pr.rec.outcome = 'Follow-up due'; pr.level = { tier: p.level, at: '' }; } else pr.rec.outcome = 'Not now'; }
+    if (p.stage === 'record') { pr.rec = sampleRec(pr, 'all'); (p.recordMissing || []).forEach((f) => { if (f === 'level') pr.rec.talked = []; if (f === 'nextHolder') pr.rec.nextHolder = ''; if (f === 'nextDate') pr.rec.nextDate = ''; }); pr.rec.nextStep = 'Follow-up call'; pr.rec.open = 'E'; }
     if (p.stage === 'summary' || p.stage === 'followup') { pr.rec = sampleRec(pr, 'all'); pr.rec.nextStep = 'Follow-up call'; pr.recDone = { who: p.holder, at: '' }; pr.sum = emptySum(p.summaryTo || ''); }
-    if (p.stage === 'followup') { pr.sum.sent = { at: p.sent, to: '' }; pr.outcome = { type: 'Follow-up due', date: today }; pr.rec.nextDate = `${today} 2026`; }
+    if (p.stage === 'followup') { pr.sum.sent = { at: p.sent, to: '' }; pr.outcome = { type: 'Follow-up due', date: today }; pr.rec.nextDate = `${today} 2026`; pr.told = { what: 'Summary email', at: p.sent }; }
+    if (pr.rec) pr.sum.opening = openingFor(pr);
     if (p.received) pr.history.push([p.received, 'Practice', 'Call request arrived from the practice']);
     if (p.claimed) pr.history.push([p.claimed, p.holder, 'Claimed']);
     (p.attempts || []).forEach((a) => pr.history.push([a[0], a[3], `Contact attempt: ${a[1].toLowerCase()} (${a[2]})`]));
     if (p.reached) pr.history.push([p.reached, p.holder, 'Contact attempt: reached (phone)']);
+    if (p.changed) pr.history.push([p.changed.at, 'Practice', 'Changed: first pick']);
     return pr;
+  }
+  // Open jobs closed when the practice stops after the call (decision 38), kept for Undo.
+  function doWithdraw(k, at) {
+    const closed = [];
+    if (k.followupDue) closed.push({ key: 'fu', job: 'Follow-up call', holder: (k.rec && k.rec.nextHolder) || k.holder, due: k.followupDue });
+    if (k.job && !k.job.started) closed.push({ key: 'job', job: 'Start contacting the confirmed clinics', holder: k.job.holder, due: k.job.date, saved: clone(k.job) });
+    k.withdrew = { at, closed, ack: false, fu: k.followupDue };
+    k.followupDue = null; if (k.job && !k.job.started) k.job = null; k.tell = null; k.isNew = false; k.confirm = null;
+    k.history.push([at, 'Practice', 'Practice stopped the set-up']);
   }
   function kellaway() {
     const T = S.T;
     if (!P.request) return null;
     if (!T.pr.kellaway) {
       T.pr.kellaway = Object.assign(seedPractice({ id: 'kellaway', name: D.practice.name, stage: 'new', received: K.received }), { seed: false, isNew: true, isK: true });
-      T.pr.kellaway.book = Object.assign({ err: {} }, K.booking);
+      const k = T.pr.kellaway, q = reqInfo(k);
+      // Booking date and time are sample values; who attends comes from the request.
+      k.book = { date: K.booking.date, time: K.booking.time, channel: K.booking.channel, sel: reqNames(k), else: false, other: '', err: {} };
+      k.log.ch = chanFor(q && q.takesC);
     }
     const k = T.pr.kellaway;
-    if (P.request.cancelled && !k.cancelled) { k.cancelled = P.request.cancelledAt || K.cancelled; k.isNew = false; k.history.push([k.cancelled, 'Practice', 'Call request cancelled by the practice']); }
+    // A cancel is a cancel only before the call; stopping after the call is a withdrawal (decision 38).
+    if (P.request.stopped && !k.withdrew) doWithdraw(k, P.request.stoppedAt || stamp(null));
+    else if (P.request.cancelled && !P.request.stopped && !k.cancelled && !k.withdrew) { k.cancelled = P.request.cancelledAt || K.cancelled; k.isNew = false; k.history.push([k.cancelled, 'Practice', 'Call request cancelled by the practice']); }
     return T.pr.kellaway;
   }
   function allPractices() { const k = kellaway(); const T = S.T; const ids = D.peter.practices.map((p) => p.id); if (k) ids.splice(3, 0, 'kellaway'); return ids.map((id) => T.pr[id]).filter(Boolean); }
@@ -760,10 +924,17 @@
   const prValueLine = (pr, count) => { const { v, own } = prValue(pr); return `Estimate on their report: ${money(count * v)}, at ${money(v)} a referral, ${own ? 'their own figure' : 'Referral Health’s average'}.`; };
   function prPicks(pr) { if (pr.isK && P.request) return P.request.picks; const r = compute(buildDataset('clean')); return defaultPicks(r); }
   function prDue(pr) { return pr.isK ? nextBiz(parseDT(K.received)) : pr.row && pr.row.dueAt ? parseDT(pr.row.dueAt) : null; }
+  // A practice that asks to pick up again is owed its follow-up call now, like a new request (decision 44).
+  const fuDue = (pr) => { if (pr.levelAsked && !pr.level) return true; const d0 = dayMs(pr.followupDue); return d0 == null || d0 <= now(); };
+  const openJobs = (pr) => !!(pr.followupDue || (pr.job && !pr.job.started));
   function stage(pr) {
+    if (pr.withdrew && !openJobs(pr)) return 'withdrew';
     if (pr.cancelled) return 'cancelled';
+    if (pr.tell) return 'tell';
     if (pr.closed) return 'closed';
-    if (pr.followupDue && pr.sum.sent) return 'followup';
+    if (pr.job) return pr.job.started ? 'started' : 'job';
+    if (pr.followupDue && pr.sum.sent) return fuDue(pr) ? 'followup' : 'sent';
+    if (pr.followupDue && !pr.held) return fuDue(pr) ? 'followup' : 'fuwait';
     if (pr.sum.sent) return 'sent';
     if (pr.recDone) return 'summary';
     if (pr.held) return 'record';
@@ -773,24 +944,30 @@
     return 'new';
   }
   const passed = (pr) => stage(pr) === 'booked' && bookingMs(pr.booking) && now() > bookingMs(pr.booking);
+  // Cancelled after the booked time: the call may have happened (journey D, edge).
+  const cancelPassed = (pr) => !!(pr.cancelled && pr.booking && !pr.held && bookingMs(pr.booking) && parseDT(pr.cancelled) > bookingMs(pr.booking));
   function statusOf(pr) {
-    const st = stage(pr);
+    if (pr.withdrew) return 'Withdrew after the call';
+    const st = stage(pr), fu = () => `Follow-up due ${shortD(pr.followupDue)}`;
     if (st === 'cancelled') return 'Cancelled by the practice';
+    if (st === 'tell') return pr.tell.kind === 'noshow-follow' ? fu() : /^signed/.test(pr.tell.kind) ? 'Signed up' : 'Not now';
     if (st === 'closed') return pr.statusOverride || 'Not now';
-    if (st === 'followup') return pr.statusOverride || 'Follow-up due';
-    if (st === 'sent') return pr.outcome && pr.outcome.type === 'Follow-up due' ? `Follow-up due ${noYear(pr.outcome.date).replace(/^\w+ /, '')}` : pr.outcome ? pr.outcome.type : 'Call held';
+    if (st === 'started') return 'Contacting started';
+    if (st === 'job') return 'Signed up';
+    if (st === 'followup' || st === 'fuwait') return fu();
+    if (st === 'sent') return pr.followupDue ? fu() : pr.outcome ? pr.outcome.type : 'Call held';
     if (st === 'summary' || st === 'record') return 'Call held';
     if (st === 'booked') return 'Call booked';
     if (st === 'booking') return 'Contacted';
     return pr.attempts.length ? 'Contact attempted' : 'Call requested';
   }
-  function flagsOf(pr) { const st = stage(pr); if (st === 'record') return [['Record not complete', 'owed']]; if (st === 'summary') return [['Summary not sent', pr.sum.failed ? 'failed' : 'owed']]; return []; }
+  function flagsOf(pr) { const st = stage(pr); if (st === 'record') return [['Record not complete', 'owed']]; if (st === 'summary') return [['Summary not sent', pr.sum.failed ? 'failed' : 'owed']]; if (st === 'tell') return [['Tell the practice · not sent', 'owed']]; return []; }
 
   /* Record: done rules and the one "Still needed" list (A to F, item words from W5) */
   function recItems(pr) {
     const x = pr.rec, r = prReport(pr), nobody = !r.quiet.length, m = [];
     if (!x.channel) m.push(['A', 'r-ch', 'Channel', 'Channel: choose how the call was held']);
-    if (!x.fromP.trim()) m.push(['A', 'r-fp', 'From the practice', 'From the practice: add at least one person']);
+    if (!fpNames(x).length) m.push(['A', 'r-fp', 'From the practice', 'From the practice: add at least one person']);
     if (!x.fromRH.trim()) m.push(['A', 'r-frh', 'From Referral Health', 'From Referral Health: add at least one person']);
     if (!x.corr.length && !x.noCorr) m.push(['B', 'r-corr', 'Corrections', 'Corrections: add one, or choose No corrections']);
     if (!/^\d+$/.test(String(x.count).trim())) m.push(['B', 'r-count', 'Count used', 'Count used: enter the count']);
@@ -799,15 +976,15 @@
       if (x.notGiven) { if (!x.notGivenWhy.trim()) m.push(['C', 'r-ngw', 'Why it was not given', 'Why it was not given: add a short note']); }
       else {
         if (!/^\d+$/.test(String(x.value).replace(/[$,\s]/g, ''))) m.push(['C', 'r-value', 'Value per referral', 'Value per referral: enter the figure, or choose Not given']);
-        if (!x.givenBy) m.push(['C', 'r-given', 'Given by', 'Given by: choose who gave the figure']);
+        if (!givenName(x)) m.push(['C', 'r-given', 'Given by', 'Given by: choose who gave the figure']);
         if (x.override && !x.worked.trim()) m.push(['C', 'r-worked', 'How it was worked', 'How it was worked: say how you reached this figure']);
         if (!x.said) m.push(['C', 'r-said', 'Said as an estimate', 'Tick this before the estimate is written down. If you did not say it on the call, tell the practice first, then tick.']);
       }
     }
     if (!x.status) m.push(['D', 'r-status', 'Shortlist status', 'Shortlist status: choose confirmed or not yet confirmed']);
-    if (!x.plans) m.push(['E', 'r-plans', 'Plans discussed', 'Plans discussed: choose one']);
-    if (!x.outcome) m.push(['F', 'r-outcome', 'Outcome', 'Outcome: choose one']);
-    if (x.outcome === 'Not now') { if (!x.reason.trim()) m.push(['F', 'r-reason', 'Reason', 'Reason: say why it is not now']); }
+    // Decision 45: no level is chosen on the call. F is a follow-up or not now.
+    if (!x.outcome || x.outcome === 'Signed up') m.push(['F', 'r-outcome', 'Outcome', 'Outcome: choose one']);
+    else if (x.outcome === 'Not now') { if (!x.reason.trim()) m.push(['F', 'r-reason', 'Reason', 'Reason: say why it is not now']); }
     else {
       if (!x.nextStep.trim()) m.push(['F', 'r-ns', 'Next step: what happens', 'Next step: what happens is missing']);
       if (!x.nextHolder.trim()) m.push(['F', 'r-nh', 'Next step: who holds it', 'Next step: who holds it is missing']);
@@ -816,7 +993,7 @@
     return m;
   }
   // What the record still needs, as one plain clause (decision 24, replaces the word-for-word "Still needed" list).
-  const CLAUSE = { 'r-ch': 'the channel', 'r-fp': 'who came from the practice', 'r-frh': 'who came from Referral Health', 'r-corr': 'corrections', 'r-count': 'the count used', 'r-creason': 'why the count differs', 'r-ngw': 'why the value was not given', 'r-value': 'the value per referral', 'r-given': 'who gave the value', 'r-worked': 'how the estimate was worked', 'r-said': 'that it was said as an estimate', 'r-status': 'the shortlist status', 'r-plans': 'plans discussed', 'r-outcome': 'the outcome', 'r-reason': 'why it is not now' };
+  const CLAUSE = { 'r-ch': 'the channel', 'r-fp': 'who came from the practice', 'r-frh': 'who came from Referral Health', 'r-corr': 'corrections', 'r-count': 'the count used', 'r-creason': 'why the count differs', 'r-ngw': 'why the value was not given', 'r-value': 'the value per referral', 'r-given': 'who gave the value', 'r-worked': 'how the estimate was worked', 'r-said': 'that it was said as an estimate', 'r-status': 'the shortlist status', 'r-level': 'the level chosen', 'r-jh': 'who starts contacting', 'r-jd': 'when contacting starts', 'r-outcome': 'the outcome', 'r-reason': 'why it is not now' };
   function stillClause(pr) {
     const ids = recItems(pr).map((i) => i[1]);
     if (!ids.length) return 'Ready to complete.';
@@ -829,7 +1006,7 @@
   function secState(pr, L) {
     const x = pr.rec, items = recItems(pr).filter((i) => i[0] === L);
     if (!items.length) return 'done';
-    const touchedBy = { A: x.channel || x.fromP || x.fromRH, B: x.corr.length || x.noCorr, C: x.value || x.givenBy || x.notGiven, D: Object.keys(x.short).some((n) => x.short[n].on !== (pickState(prPicks(pr), prReport(pr).byName[n] || { name: n, people: [] }) !== 'off')), E: x.planNotes || x.questions, F: x.outcome || x.nextStep || x.nextHolder || x.nextDate };
+    const touchedBy = { A: x.channel || fpNames(x).length || x.fromRH, B: x.corr.length || x.noCorr, C: x.value || x.givenBy || x.notGiven, D: Object.keys(x.short).some((n) => x.short[n].on !== (pickState(prPicks(pr), prReport(pr).byName[n] || { name: n, people: [] }) !== 'off')), E: (x.needs || []).length || x.planNotes || x.questions, F: x.outcome || x.nextStep || x.nextHolder || x.nextDate || x.jobDate };
     return touchedBy[L] ? 'progress' : 'todo';
   }
   function recEst(pr) { const x = pr.rec; if (x.notGiven) return null; if (x.override && x.estimate) return toInt(String(x.estimate).replace(/[$,\s]/g, '')); const v = toInt(String(x.value).replace(/[$,\s]/g, '')), n = toInt(x.count); return x.value && /^\d+$/.test(String(x.count).trim()) && !isNaN(v) ? v * n : null; }
@@ -856,16 +1033,24 @@
   }
   function rowFor(pr) {
     const st = stage(pr), n = now();
-    let r = null;
-    if (st === 'new' || (st === 'contact' && !pr.nextAttempt)) r = timedRow('Call request, first contact', prDue(pr), n);
+    let r = null, call = true;
+    if (pr.withdrew && !pr.withdrew.ack) { r = { what: 'Withdrew after the call · to acknowledge', rank: 2, at: dayMs(pr.withdrew.at), meta: 'Today, no set time' }; call = false; }
+    else if (st === 'new' || (st === 'contact' && !pr.nextAttempt)) r = timedRow('First contact', prDue(pr), n);
     else if (st === 'contact' && pr.nextAttempt) r = timedRow('Next contact attempt', parseDT(pr.nextAttempt), n);
-    else if (st === 'booked') { const ms = bookingMs(pr.booking); r = ms == null ? { what: 'Call booked', rank: 3, at: Infinity, meta: `${noYear(pr.booking.date)}, ${pr.booking.time}` } : timedRow(passed(pr) ? 'Call time has passed' : 'Call booked', ms, n, true); }
+    else if (st === 'booking') r = { what: 'Book the call', rank: 4, meta: 'No due time' };
+    else if (st === 'booked') { const ms = bookingMs(pr.booking); r = ms == null ? { what: 'Call booked', rank: 3, at: Infinity, meta: `${noYear(pr.booking.date)}, ${pr.booking.time}` } : timedRow(passed(pr) ? 'Call time has passed' : sameDay(ms, n) ? 'Call today' : 'Call booked', ms, n, true); }
     else if (st === 'record') r = { what: 'Record not complete', sub: stillClause(pr), rank: 4, meta: 'No due time' };
     else if (st === 'summary') r = { what: 'Summary not sent', sub: pr.held && pr.held !== 'earlier' ? `Call held ${noYear(pr.held).split(',')[0]}` : '', rank: 4, meta: 'No due time' };
-    else if (st === 'followup') r = dayRow('Follow-up due', pr.followupDue, n);
-    else if (st === 'sent' && pr.outcome && pr.outcome.type === 'Follow-up due' && parseDT(`${noYear(pr.outcome.date)}, 12:00 am`) <= n) r = dayRow('Follow-up due', pr.outcome.date, n);
+    else if (st === 'followup' && pr.levelAsked && !pr.level) r = timedRow('Follow-up call · the practice asked to pick up again', parseDT(pr.levelDue), n);
+    else if (st === 'followup') r = dayRow('Follow-up call due', pr.followupDue, n);
+    else if (st === 'tell') { r = { what: 'Tell the practice · not sent', rank: 4, meta: 'No due time' }; call = false; }
+    else if (st === 'job') {
+      const j = pr.job; call = false;
+      r = dayRow(j.blocked ? 'Start contacting the confirmed clinics · Blocked: shortlist not confirmed' : 'Start contacting the confirmed clinics', j.date, n);
+      if (!j.blocked) r.sub = `${plural(confirmedN(pr), 'confirmed clinic', 'confirmed clinics')} · ${pr.level.tier}: ${TIER_LINE[pr.level.tier]} · ${j.holder} · by ${noYear(j.date)}`;
+    }
     if (!r) return null;
-    return Object.assign(r, { id: pr.id, practice: pr.name, holder: pr.holder, mark: pr.changed && !pr.changed.ack ? 'Changed' : pr.isNew ? 'New' : '' });
+    return Object.assign(r, { id: pr.id, practice: pr.name, choice: call ? choiceLine(pr) : '', holder: st === 'job' ? pr.job.holder : pr.holder, mark: pr.changed && !pr.changed.ack ? 'Changed' : pr.isNew ? 'New' : '' });
   }
   function handRow() {
     const H = S.T.hand; if (H.released || H.cannot || H.stopped) return null;
@@ -883,10 +1068,11 @@
     const me = S.T.signedIn;
     const r = homeRows().find((x) => x.id !== exceptId && (!x.holder || x.holder === me));
     if (!r) return null;
-    const what = r.id === 'hand' ? 'Hand check' : `${r.practice}, ${r.what === 'Call request, first contact' ? 'first contact' : r.what.toLowerCase()}`;
+    const what = r.id === 'hand' ? 'Hand check' : `${r.practice}, ${lowerFirst(r.what.split(' · ')[0])}`;
     return { label: `Next: ${what}`, id: r.id };
   }
-  const nextBtn = (exceptId) => { const n = nextItem(exceptId); return n ? btn('primary', n.label, 'open-row', { arg: n.id, onInk: true }) : btn('primary', 'Back to Home', 'go', { arg: 'home', onInk: true }); };
+  // Endings put the way on at the end of the stage panel: the next owed item, or Home.
+  const nextBtn = (exceptId, onInk) => { const n = nextItem(exceptId); return n ? btn('primary', n.label, 'open-row', { arg: n.id, onInk }) : btn('primary', 'Back to Home', 'go', { arg: 'home', onInk }); };
   /* ---------- Referral Health band (proof): wordmark, Home, search, who is signed in. Then one point, quiet secondaries, at most one primary. ---------- */
   function peterBand(o) {
     const back = o.back ? `<a class="back" href="#home" data-act="back" data-arg="${o.back[1]}">${ic('arrow-left')}${esc(o.back[0])}</a>` : '';
@@ -914,7 +1100,10 @@
     const st = stage(pr), n = now();
     const when = (ms) => (sameDay(ms, n) ? `today, ${fmtTime(ms)}` : fmtDT(ms));
     const timed = (label, ms) => (ms == null ? { text: label } : n > ms ? { text: `${label} · overdue`, over: true } : { text: `${label} · ${when(ms)}` });
-    if (st === 'cancelled' || st === 'closed') return { text: '' };
+    if (['cancelled', 'closed', 'withdrew', 'started'].includes(st)) return { text: '' };
+    if (st === 'tell') return { text: 'Tell the practice' };
+    if (st === 'job') { const d = dayRow('', pr.job.date, n); return pr.job.blocked ? { text: 'Start contacting · blocked' } : d.rank === 0 ? { text: 'Start contacting · overdue', over: true } : { text: `Start contacting · ${d.rank === 2 ? 'today' : noYear(pr.job.date)}` }; }
+    if (st === 'fuwait' || (st === 'sent' && pr.followupDue)) return { text: `Follow-up call · ${noYear(pr.followupDue)}` };
     if (st === 'new' || (st === 'contact' && !pr.nextAttempt)) return timed('First contact', prDue(pr));
     if (st === 'contact') return timed('Next attempt', parseDT(pr.nextAttempt));
     if (st === 'booking') return { text: 'Book the call' };
@@ -923,11 +1112,10 @@
     if (st === 'record') return { text: 'Complete record' };
     if (st === 'summary') return { text: 'Send summary' };
     if (st === 'followup') { const d = dayRow('', pr.followupDue, n); return d.rank === 0 ? { text: 'Follow-up call · overdue', over: true } : { text: `Follow-up call · ${d.rank === 2 ? 'today' : noYear(pr.followupDue)}` }; }
-    if (st === 'sent' && pr.rec && pr.rec.nextStep && pr.outcome && pr.outcome.type === 'Follow-up due') return { text: `${pr.rec.nextStep} · ${noYear(pr.rec.nextDate)}` };
     return { text: '' };
   }
   function naRow(r) {
-    const title = r.practice || r.what, line = r.practice ? r.what : r.sub, sub = r.practice ? r.sub : '';
+    const title = r.practice || r.what, line = r.practice ? (r.choice ? `${r.choice} · ${r.what}` : r.what) : r.sub, sub = r.practice ? r.sub : '';
     const href = r.id === 'hand' ? '#hand-check' : `#practice-${r.id}`;
     const meta = r.rank === 0 ? `<span class="overdue">${esc(r.meta)}</span>` : esc(r.meta);
     const holder = r.holder ? `<p class="meta who-holds">${esc(r.holder)}</p>` : `<p class="meta holder"><span class="muted">Unassigned</span>${link('Claim', 'claim-row', r.id, 'claim')}</p>`;
@@ -947,10 +1135,10 @@
       : `<div class="list"><p class="empty">${allPractices().length || !T.empty ? 'Nothing owed right now.' : 'Nothing has come in yet. Call requests and hand checks will show here.'}</p></div>`;
     const waiting = !P.request && !T.empty ? `<p class="small muted mt16">${esc(W.waitingForRequest)}</p>` : '';
     let prs = allPractices();
-    if (!T.pclosed) prs = prs.filter((p) => !['closed', 'cancelled'].includes(stage(p)) && !['Signed up', 'Not now', 'Cancelled by the practice'].includes(statusOf(p)));
+    if (!T.pclosed) prs = prs.filter((p) => !['closed', 'cancelled', 'withdrew', 'started'].includes(stage(p)) && !['Not now', 'Cancelled by the practice'].includes(statusOf(p)) && !(stage(p) === 'closed' && statusOf(p) === 'Signed up'));
     if (T.pstatus !== 'All statuses') prs = prs.filter((p) => statusOf(p).startsWith(T.pstatus));
     if (T.psearch.trim()) prs = prs.filter((p) => p.name.toLowerCase().includes(T.psearch.trim().toLowerCase()));
-    const statuses = ['All statuses', 'Call requested', 'Contact attempted', 'Contacted', 'Call booked', 'Call held', 'Follow-up due', 'Signed up', 'Not now', 'Cancelled by the practice'];
+    const statuses = ['All statuses', 'Call requested', 'Contact attempted', 'Contacted', 'Call booked', 'Call held', 'Follow-up due', 'Signed up', 'Contacting started', 'Not now', 'Withdrew after the call', 'Cancelled by the practice'];
     return peterBand({ title: 'Needs action', lead: homeLead(all) })
       + `<div class="wrap page"><section class="section" aria-label="Needs action list">${T.homeLine ? `<p class="status" role="status">${esc(T.homeLine)}</p>` : ''}${confirmLine(T.rowConfirm, 'undo-row')}${tabs}${na}${waiting}</section>
       <section class="section" id="all-practices" aria-labelledby="ap-h"><div class="section-head"><h2 class="h2" id="ap-h">All practices</h2><div class="controls"><label class="select"><span class="sr">Status</span><select id="pstatus" data-bind="T.pstatus" data-live="1">${statuses.map((v) => `<option${v === T.pstatus ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>${ic('chevron-down')}</label><label class="tick-label">${tick(T.pclosed ? 'on' : 'off', 'pclosed', '1', 'Show signed up, not now and cancelled')}Show signed up, not now and cancelled</label></div></div>
@@ -964,7 +1152,7 @@
     const ended = H.released || H.cannot || H.stopped;
     const left = HC.problems.filter((p) => !H.settled[p.id]).length;
     let primary;
-    if (ended) primary = nextBtn('hand');
+    if (ended) primary = nextBtn('hand', true);
     else if (!H.holder) primary = btn('primary', 'Claim', 'hand-claim', { onInk: true });
     else primary = btn('primary', H.releasing ? 'Releasing…' : 'Release report', 'hand-release', { disabled: !!left, busy: H.releasing, onInk: true, describedby: left ? 'hand-left' : undefined });
     const dueMs = shiftBy(parseDT(HC.dueAt), handD()), due = dueFromAt(dueMs, now());
@@ -999,10 +1187,12 @@
   // Next step without a time: the time appears only in the band and the tracker.
   function nextFact(pr) {
     const st = stage(pr);
-    if (st === 'cancelled' || st === 'closed') return '';
+    if (['cancelled', 'closed', 'withdrew', 'started'].includes(st)) return '';
+    if (st === 'tell') return `Tell the practice · ${pr.holder}`;
+    if (st === 'job') return `Start contacting the confirmed clinics · ${pr.job.holder} · ${noYear(pr.job.date)}`;
     if (st === 'record') return `Complete record · ${pr.holder || pr.rec.fromRH}`;
     if (st === 'summary') return `Send summary · ${pr.holder || pr.rec.fromRH}`;
-    if (pr.rec && (pr.recDone || st === 'sent')) return pr.rec.nextStep ? `${pr.rec.nextStep} · ${pr.rec.nextHolder} · ${noYear(pr.rec.nextDate)}` : '';
+    if (pr.followupDue) return `Follow-up call · ${(pr.rec && pr.rec.nextHolder) || pr.holder} · ${noYear(pr.followupDue)}`;
     if (pr.rec) return pr.rec.nextStep && pr.rec.nextHolder && pr.rec.nextDate ? `${pr.rec.nextStep} · ${pr.rec.nextHolder} · ${noYear(pr.rec.nextDate)}` : '';
     if (!pr.holder) return '';
     if (st === 'booked') return `Call · ${pr.holder}`;
@@ -1010,40 +1200,33 @@
     if (pr.nextAttempt) return `Next contact attempt · ${pr.holder}`;
     return `First contact · ${pr.holder}`;
   }
-  // The band's one line: the next fact for this practice, worked from its state and the clock.
+  // The band's due line for this practice, worked from its state and the clock.
   function pageLead(pr) {
     const st = stage(pr), n = now();
     const dueLine = (label, ms) => (n > ms ? `${label} ${dueFromAt(ms, n).text.toLowerCase()}` : `${label} due ${sameDay(ms, n) ? `${fmtTime(ms)} today` : fmtDT(ms)}`);
-    if (st === 'cancelled') return `Request cancelled ${noYear(String(pr.cancelled).split(',')[0])}. Do not contact them.`;
-    if (st === 'closed') return pr.closedBand ? 'Outcome: not now' : pr.closedLineText || pr.closed;
+    if (st === 'withdrew' || st === 'closed' || st === 'started' || st === 'tell') return '';
+    if (st === 'cancelled') return cancelPassed(pr) ? `Cancelled by the practice ${noYear(String(pr.cancelled).split(',')[0])}. The booked time had passed.` : `Request cancelled ${noYear(String(pr.cancelled).split(',')[0])}, before the call. Do not contact the practice or its clinics.`;
+    if (st === 'job') { if (pr.job.blocked) return 'Blocked: shortlist not confirmed'; const d = dayRow('', pr.job.date, n); return d.rank === 0 ? `Start contacting ${d.meta.toLowerCase()}` : `Start contacting by ${d.rank === 2 ? 'today' : noYear(pr.job.date)}`; }
     if (st === 'new' || (st === 'contact' && !pr.nextAttempt)) { const ms = prDue(pr); return ms ? dueLine('First contact', ms) : 'First contact'; }
     if (st === 'contact') return dueLine('Next contact attempt', parseDT(pr.nextAttempt));
     if (st === 'followup') { const d = dayRow('', pr.followupDue, n); return d.rank === 0 ? `Follow-up call ${d.meta.toLowerCase()} · due ${d.day}` : `Follow-up call due ${d.rank === 2 ? 'today' : noYear(pr.followupDue)}`; }
+    if (st === 'fuwait') return `Follow-up call due ${noYear(pr.followupDue)}`;
     if (st === 'booking') return 'Book the call';
     if (st === 'booked') {
       const b = pr.booking, ms = bookingMs(b);
       if (passed(pr)) return `Call time passed · booked ${noYear(b.date)}, ${b.time}`;
       const at = ms ? (sameDay(ms, n) ? `today at ${fmtTime(ms)}` : `${fmtDay(ms)} at ${fmtTime(ms)}`) : `${noYear(b.date)}, ${b.time}`;
-      const base = `Call ${at} · ${String(b.channel).toLowerCase()}`, full = b.attends && b.attends !== 'Not given' ? `${base} · ${b.attends}` : base;
-      return full.length <= 60 ? full : base;
+      return `Call ${at} · ${String(b.channel).toLowerCase()}`;
     }
     if (st === 'record') { const k = new Set(recItems(pr).map((i) => i[0])).size; return k ? `Record not complete · ${plural(k, 'section', 'sections')} to do` : 'Record ready to complete'; }
     if (st === 'summary') return pr.sum.failed ? 'Summary not sent. Draft kept.' : 'Summary not sent';
-    if (st === 'sent') { const s = pr.sum.sent; return `Summary sent${s.at ? ` at ${s.at.split(', ')[1] || s.at}` : ''}`; }
+    if (st === 'sent') return pr.followupDue ? `Follow-up call due ${noYear(pr.followupDue)}` : '';
     return '';
   }
-  function subLinks(pr) {
-    const st = stage(pr), out = [];
-    if (pr.card) return '';
-    if (st === 'contact') out.push(link('We had the conversation on this call', 'p-skip'));
-    if (st === 'booking' && !pr.editBooking) out.push(link('Log another contact', 'p-another'), link('We had the conversation on this call', 'p-skip'));
-    if (st === 'booked') { out.push(link('Change the booking', 'p-rebook')); if (!pr.dnh.open) out.push(link('Call did not happen', 'p-dnh')); }
-    return out.join('');
-  }
+  // Tracker: eight steps in the practice's three set-up steps (talk-only shows step 1 only). One line on a phone.
+  const TGROUPS = [['Set-up step 1, the call', 6], ['Step 2', 1], ['Step 3', 1]];
   function tracker(pr) {
-    const st = stage(pr);
-    const order = ['new', 'contact', 'booking', 'booked', 'record', 'summary'];
-    const curIdx = ['cancelled', 'closed', 'sent', 'followup'].includes(st) ? 6 : order.indexOf(st);
+    const st = stage(pr), talk = isTalk(pr), N = talk ? 6 : 8;
     const day = (s) => (s && s !== 'earlier' ? noYear(String(s).split(',')[0]) : '');
     const bookedAt = (pr.history.find((h) => /^Call booked/.test(h[2])) || [])[0];
     const b = pr.booking, n = now();
@@ -1053,28 +1236,36 @@
       ['Booked', pr.bookingSkipped ? 'Not needed' : day(bookedAt)],
       ['Call held', day(pr.held)],
       ['Record', pr.recDone ? day(pr.recDone.at) : ''],
-      ['Summary sent', pr.sum.sent ? day(pr.sum.sent.at) : '']
-    ];
-    const doneFlags = [!!pr.claimed, !!pr.reached, !!(pr.booking || pr.bookingSkipped || pr.bookedEarlier) && !pr.editBooking, !!pr.held, !!pr.recDone, !!pr.sum.sent];
-    return `<ol class="tracker" aria-label="Where this practice is up to">${defs.map(([nm, line], i) => {
-      const done = doneFlags[i], cur = !done && i === curIdx;
-      let l = done ? line : '', warn = false;
-      if (cur && i === 3 && b) {
-        const ms = bookingMs(b);
-        if (passed(pr)) { l = 'Time has passed'; warn = true; } else l = ms ? (sameDay(ms, n) ? `Today, ${fmtTime(ms)}` : fmtDT(ms)) : `${noYear(b.date)}, ${b.time}`;
-      }
-      return `<li class="${done ? '' : cur ? 'current' : 'later'}"${cur ? ' aria-current="step"' : ''}><p class="t">${nm}</p>${l ? `<p class="${warn ? 'warn' : 'muted'}">${esc(l).replace(/ (am|pm)$/, '&nbsp;$1')}</p>` : ''}<span class="sr">${done ? 'done' : cur ? 'current' : 'to come'}</span></li>`;
-    }).join('')}</ol>`;
-  }
-  function primaryFor(pr) {
-    if (pr.card) return '';
-    const st = stage(pr), o = { onInk: true };
-    if (st === 'new') return btn('primary', 'Claim', 'p-claim', o);
-    // Forms submit at their own end; the band keeps only one-click actions.
-    if (['contact', 'followup', 'booking', 'record', 'summary'].includes(st)) return '';
-    if (st === 'booked') return pr.dnh.open ? '' : btn('primary', 'Mark call as held', 'p-held', o);
-    if (st === 'closed' || st === 'cancelled') return btn('primary', 'Back to Home', 'go', { arg: 'home', onInk: true });
-    return nextBtn(pr.id);
+      ['Summary sent', pr.sum.sent ? day(pr.sum.sent.at) : ''],
+      ['Level chosen', pr.level ? day(pr.level.at) : ''],
+      ['Contacting started', pr.job && pr.job.started ? day(pr.job.started.at) : '']
+    ].slice(0, N);
+    const doneFlags = [!!pr.claimed, !!pr.reached, !!(pr.booking || pr.bookingSkipped || pr.bookedEarlier) && !pr.editBooking, !!pr.held, !!pr.recDone, !!pr.sum.sent, !!pr.level, !!(pr.job && pr.job.started)].slice(0, N);
+    const first = doneFlags.indexOf(false);
+    const frozen = ['cancelled', 'closed'].includes(st);
+    const stopped = st === 'withdrew' ? first : -1;
+    const curIdx = frozen || stopped >= 0 ? -1 : first;
+    const lineOf = (i) => {
+      const done = doneFlags[i];
+      if (i === stopped) return [`Stopped ${day(pr.withdrew.at)}`, true];
+      if (done) return [defs[i][1], false];
+      if (i === curIdx && i === 3 && b) { const ms = bookingMs(b); return passed(pr) ? ['Time has passed', true] : [ms ? (sameDay(ms, n) ? `Today, ${fmtTime(ms)}` : fmtDT(ms)) : `${noYear(b.date)}, ${b.time}`, false]; }
+      if (i === curIdx && i === 7 && pr.job) return [pr.job.blocked ? 'Blocked' : `By ${day(pr.job.date)}`, !!pr.job.blocked];
+      return ['', false];
+    };
+    let gi = 0, gEnd = 0;
+    const items = defs.map(([nm], i) => {
+      let grp = '';
+      if (i === gEnd && gi < TGROUPS.length) { grp = `<span class="sr">${esc(TGROUPS[gi][0])}: </span>`; gEnd += TGROUPS[gi][1]; gi++; }
+      const done = doneFlags[i], cur = i === curIdx || i === stopped, [l, warn] = lineOf(i);
+      return `<li class="${done ? '' : cur ? 'current' : 'later'}"${cur ? ' aria-current="step"' : ''}><p class="t">${grp}${nm}</p>${l ? `<p class="${warn ? 'warn' : 'muted'}">${esc(l).replace(/ (am|pm)$/, '&nbsp;$1')}</p>` : ''}<span class="sr">${done ? 'done' : cur ? 'current' : 'to come'}</span></li>`;
+    }).join('');
+    const groups = talk ? '' : `<div class="tgroups" aria-hidden="true">${TGROUPS.map(([g, span]) => `<p style="grid-column: span ${span}">${esc(g)}</p>`).join('')}</div>`;
+    const at = curIdx >= 0 ? curIdx : stopped >= 0 ? stopped : Math.max(0, (first < 0 ? N : first) - 1);
+    const [al] = lineOf(at);
+    const open = !!pr.refs.track;
+    const oneLine = `<button type="button" class="fold-btn tline" data-act="ref" data-arg="track" aria-expanded="${open}"><span>${esc([`Step ${at + 1} of ${N}`, defs[at][0], al].filter(Boolean).join(' · '))}</span>${ic(open ? 'chevron-up' : 'chevron-down')}</button>`;
+    return `<div class="tracker-w${open ? ' open' : ''}">${oneLine}${groups}<ol class="tracker${talk ? '' : ' t8'}" aria-label="Where this practice is up to">${items}</ol></div>`;
   }
   function factsBlock(pr) {
     const x = pr.rec, draft = x && !pr.recDone;
@@ -1089,7 +1280,9 @@
     const areaOpen = refOpen(pr, 'area');
     const area = `<dd>${esc(AREA[pr.area] || pr.area)}${pr.areaNote ? `<span class="small muted">${esc(pr.areaNote)}</span>` : ''}<span class="small"><button type="button" class="link" data-act="ref" data-arg="area" aria-expanded="${areaOpen}">Change</button></span>${areaOpen ? areaBlock(pr) : ''}</dd>`;
     const summary = pr.sum.sent ? `<dd>${pr.sum.sent.at ? `Sent ${esc(pr.sum.sent.at.split(',')[0])}` : 'Sent'}</dd>` : '<dd class="muted">Not sent</dd>';
-    return `<dl class="facts"><dt>Last action</dt>${lastTxt ? `<dd>${esc(lastTxt)}</dd>` : '<dd class="muted">None yet</dd>'}<dt>Next step</dt>${next ? `<dd>${esc(next)}</dd>` : '<dd class="muted">None yet</dd>'}<dt>Area</dt>${area}<dt>Value</dt>${value}<dt>Summary</dt>${summary}</dl>`;
+    const level = isTalk(pr) ? '' : `<dt>Level</dt>${pr.level ? `<dd>${esc(`${pr.level.tier} · ${TIER_LINE[pr.level.tier]}${pr.level.at ? ` · ${noYear(String(pr.level.at).split(',')[0])}` : ''}`)}</dd>` : '<dd>Not yet</dd>'}`;
+    const told = pr.told ? `<dd>${esc(`${pr.told.what}${pr.told.at ? ` · ${noYear(String(pr.told.at).split(',')[0])}` : ''}`)}</dd>` : '<dd class="muted">Not yet</dd>';
+    return `<dl class="facts"><dt>Last action</dt>${lastTxt ? `<dd>${esc(lastTxt)}</dd>` : '<dd class="muted">None yet</dd>'}<dt>Next step</dt>${next ? `<dd>${esc(next)}</dd>` : '<dd class="muted">None yet</dd>'}<dt>Area</dt>${area}<dt>Value</dt>${value}<dt>Summary</dt>${summary}${level}<dt>Practice told</dt>${told}</dl>`;
   }
   function areaBlock(pr) { return `<div class="form mt16"><div class="opts col" role="radiogroup" aria-label="Area">${Object.keys(AREA).map((a) => pill(AREA[a], pr.area === a, 'p-area', a)).join('')}</div>${field({ id: 'p-areanote', label: 'Area note', bind: `T.pr.${pr.id}.areaNote`, value: pr.areaNote })}</div>`; }
   function requestFacts(pr) {
@@ -1097,42 +1290,96 @@
     const rows = f ? [['Asked by', f.name], ['Takes the call', f.someone && f.otherName ? f.otherName : f.name], ['Best time', f.best || 'Not given'], ['Contact', f.someone && f.otherContact ? f.otherContact : f.contact], ['Received', K.received]] : pr.received ? [['Received', pr.received]] : [];
     return rows.length ? `<dl class="facts">${rows.map(([l, v]) => `<dt>${esc(l)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : '<p class="muted">None yet</p>';
   }
+  // How to reach them: read-only facts from the request, at the top of every panel where contact is made.
+  function reachBlock(pr) {
+    const q = reqInfo(pr); if (!q) return '';
+    const rows = [['Takes the call', q.takes]].concat(q.diff ? [['Asked by', q.asked]] : [], [['Contact', q.diff && q.askedC !== q.takesC ? `${q.takesC} (${q.takes}) · ${q.askedC} (${q.asked})` : q.takesC], ['Best time', q.best || 'Not given']]);
+    return `<div class="reach"><h3 class="h3">How to reach them</h3><dl class="facts reach-facts">${rows.map(([l, v]) => `<div><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></div>`;
+  }
   function historyBlock(pr) { return pr.history.length ? `<ul class="notes">${pr.history.map(([t, who, what]) => `<li>${who === 'Practice' ? `${esc(what)} · ${esc(t)}` : `${esc(who)} · ${esc(what)} · ${esc(t)}`}</li>`).join('')}</ul>` : '<p class="muted">None yet</p>'; }
-  function prepBody(pr, att) {
-    const r = prReport(pr), s = pickSummary(r, prPicks(pr)), ds = r.ds;
+  function prepBody(pr) {
+    const r = prReport(pr), s = pickSummary(r, prPicks(pr)), ds = r.ds, talk = isTalk(pr);
     const cautions = [];
     if (ds.kind === 'missing') cautions.push(`${MN[2]} may be missing a file. The count may be overstated.`);
     if (ds.source === 'typed') cautions.push('Typed in. Covers only the clinics the practice entered.');
     if (ds.pairs) cautions.push('Some clinics may be one place under two names. Check on the call.');
     if (ds.hand) cautions.push('Our team checked these files by hand.');
-    const qs = ['What do you already know about these clinics and the people there who refer to you?'].concat(r.quiet.length ? [prValue(pr).own ? `Your report used ${money(prValue(pr).v)} a referral. Is that the right figure for your practice?` : 'What is one referral worth to your practice?'] : [], ['Do you have room for more referrals?', s.n ? `Your first pick is ${plural(s.n, 'clinic', 'clinics')}, ${plural(s.people, 'person', 'people')}. Is that who you want contacted first?` : 'Who would you want contacted first?']);
-    return `<h2 class="h2">For the call</h2>${att ? `<p class="mt8">From the practice: ${esc(att)}</p>` : ''}
-      ${cautions.length ? `<div class="block"><h3>Cautions</h3>${cautions.map((c) => `<p>${esc(c)}</p>`).join('')}</div>` : ''}
+    const c = pr.changed;
+    const changedLine = c && c.ack && ((c.added || []).length || (c.removed || []).length) ? [(c.added || []).length ? `added ${c.added.join(', ')}` : '', (c.removed || []).length ? `removed ${c.removed.join(', ')}` : ''].filter(Boolean).join(', ') : '';
+    const pickQ = s.n ? `Your first pick is ${plural(s.n, 'clinic', 'clinics')}, ${plural(s.people, 'person', 'people')}. Is that who you want contacted first?` : 'Who would you want contacted first?';
+    const qs = ['What do you already know about these clinics and the people there who refer to you?'].concat(r.quiet.length ? [prValue(pr).own ? `Your report used ${money(prValue(pr).v)} a referral. Is that the right figure for your practice?` : 'What is one referral worth to your practice?'] : [], ['Do you have room for more referrals?', pickQ], talk ? [] : ['What would help most: time to contact them, being seen by referrers, reaching more of them, or talking face to face?']);
+    const saw = talk ? 'They asked for a call about their report. Nobody has gone quiet.'
+      : s.n ? `They chose to have Referral Health contact ${plural(s.n, 'clinic', 'clinics')}. They were told the call is free and does not sign them up, and that choosing a level comes after this call.`
+      : 'They chose to have Referral Health contact clinics but have not picked any yet. Choose them together on the call. They were told the call is free and does not sign them up, and that choosing a level comes after this call.';
+    return `<h2 class="h2">For the call</h2>
+      <div class="block"><h3>What they already know</h3><p>${esc(saw)}</p>${changedLine ? `<p>${esc(`Changed ${shortD(c.at)}: ${changedLine}`)}</p>` : ''}</div>
+      ${cautions.length ? `<div class="block"><h3>Cautions</h3>${cautions.map((x) => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
       <div class="questions mt24"><h3>Ask, in this order</h3><ol>${qs.map((q, i) => `<li><span>${i + 1}</span>${esc(q)}</li>`).join('')}</ol></div>
+      ${talk ? '' : `<div class="block"><h3>Levels, if they ask</h3><p>Every level includes contacting the clinics directly.</p>${TIERS.map((t) => `<p>${esc(`${t}: ${TIER_LINE[t]}`)}</p>`).join('')}</div>`}
       ${r.quiet.length ? '<div class="block"><p class="strong">When you say what the drop may be worth, call it an estimate for one month, not a promise.</p></div>' : ''}
       ${seenSection(pr)}`;
   }
+  // Every stage panel ends with one row: the primary, then quiet secondaries (rule 1, one home for the primary).
+  const panelEnd = (primary, ...rest) => `<div class="form-end">${primary}${rest.filter(Boolean).join('')}</div>`;
   function dnhPanel(pr) {
     const d = pr.dnh, e = d.err;
-    return `<section><h2 class="h2">Call did not happen</h2><p class="mt8">${link('It did happen: mark call as held', 'p-held')}</p>
+    return `<section><h2 class="h2">Call did not happen</h2>
       <div class="form mt40"><div class="field"><p class="flabel" id="dnh-w">What happened</p><div class="opts" role="radiogroup" aria-labelledby="dnh-w">${['No-show', 'Moved to another time', 'Called off'].map((o) => pill(o, d.what === o, 'p-dnh-what', o)).join('')}</div>${e.what ? '<p class="err">What happened: choose one</p>' : ''}</div>
         <div class="field"><p class="flabel" id="dnh-n">Next step</p><div class="opts" role="radiogroup" aria-labelledby="dnh-n">${['Re-book', 'Follow up on a date', 'Not now (give a reason)'].map((o) => pill(o, d.next === o, 'p-dnh-next', o)).join('')}</div>${e.next ? '<p class="err">Next step: choose one</p>' : ''}</div>
         ${d.next === 'Follow up on a date' ? field({ id: 'dnh-date', label: 'Date', bind: `T.pr.${pr.id}.dnh.date`, value: d.date, err: e.date && !d.date.trim() ? 'Next step: date is missing' : '', live: 1 }) : ''}
         ${d.next === 'Not now (give a reason)' ? field({ id: 'dnh-reason', label: 'Reason', bind: `T.pr.${pr.id}.dnh.reason`, value: d.reason, err: e.reason && !d.reason.trim() ? 'Reason: say why it is not now' : '', live: 1 }) : ''}
-        ${field({ id: 'dnh-note', label: 'Note (optional)', bind: `T.pr.${pr.id}.dnh.note`, value: d.note })}<div class="form-end">${btn('primary', 'Save what happened', 'p-dnh-save')}${link('Cancel', 'p-dnh-close')}</div></div></section>`;
+        ${field({ id: 'dnh-note', label: 'Note (optional)', bind: `T.pr.${pr.id}.dnh.note`, value: d.note })}${panelEnd(btn('primary', 'Save what happened', 'p-dnh-save'), link('It did happen: mark call as held', 'p-held'), link('Cancel', 'p-dnh-close'))}</div></section>`;
   }
+  // The decision a follow-up call reaches (journey A step 8). Shown only under Reached.
+  function decisionBlock(pr) {
+    const f = pr.fu, e = f.err || {}, B = `T.pr.${pr.id}.fu.`;
+    const sub = f.dec === 'Level chosen' ? `<div class="field"><p class="flabel" id="fu-t">Level chosen</p><div class="opts col" role="radiogroup" aria-labelledby="fu-t">${TIERS.map((t) => pill(TIER_OPT[t], f.tier === t, 'p-fu-tier', t)).join('')}</div>${e.tier && !f.tier ? '<p class="err">Level chosen: choose one</p>' : ''}</div>
+        <div class="fields-row">${field({ id: 'fu-jh', label: 'Who holds it', bind: B + 'holder', value: f.holder, live: 1, err: e.holder && !f.holder.trim() ? 'Next step: who holds it is missing' : '' })}${field({ id: 'fu-jd', label: 'Start by', bind: B + 'date', value: f.date, live: 1, err: e.date && !f.date.trim() ? 'Start by: date is missing' : '' })}</div>`
+      : f.dec === 'Follow up again' ? `<div class="fields-row">${field({ id: 'fu-nd', label: 'Follow-up date', bind: B + 'again', value: f.again, live: 1, err: e.again && !f.again.trim() ? 'Next step: date is missing' : '' })}${field({ id: 'fu-nh', label: 'Who holds it', bind: B + 'againHolder', value: f.againHolder, live: 1, err: e.againHolder && !f.againHolder.trim() ? 'Next step: who holds it is missing' : '' })}</div>`
+      : f.dec === 'Not now' ? field({ id: 'fu-reason', label: 'Reason', bind: B + 'reason', value: f.reason, live: 1, err: e.reason && !f.reason.trim() ? 'Reason: say why it is not now' : '' }) : '';
+    return `<div class="field"><p class="flabel" id="fu-d">Decision</p><div class="opts" role="radiogroup" aria-labelledby="fu-d">${['Level chosen', 'Follow up again', 'Not now'].map((o) => pill(o, f.dec === o, 'p-fu-dec', o)).join('')}</div>${e.dec && !f.dec ? '<p class="err">Decision: choose one</p>' : ''}</div>${sub}`;
+  }
+  function freshFu(pr) { const n = now(); return { dec: '', tier: '', holder: pr.holder || S.T.signedIn, date: fmtDay(nextBiz(n)), again: '', againHolder: (pr.rec && pr.rec.nextHolder) || pr.holder || S.T.signedIn, reason: '', err: {} }; }
   function contactPanel(pr) {
-    const l = pr.log, e = l.err;
-    return `<section><h2 class="h2">Contact attempt</h2>${pr.attempts.length ? `<div class="block"><h3>Attempts so far</h3><ul class="notes">${pr.attempts.map((a) => `<li>${esc(a[0])} · ${esc(a[1])} · ${esc(a[2])} · ${esc(a[3])}</li>`).join('')}</ul></div>` : ''}
+    const l = pr.log, e = l.err, st = stage(pr), fuHeld = st === 'followup' && pr.held;
+    if (fuHeld && !pr.fu) pr.fu = freshFu(pr);
+    const under = l.out !== 'Reached' ? '' : fuHeld ? decisionBlock(pr)
+      : `<div class="field"><p class="flabel" id="nx-l">What next</p><div class="opts" role="radiogroup" aria-labelledby="nx-l">${['Book the call', 'Had the call there and then'].map((o) => pill(o, (l.next || 'Book the call') === o, 'p-next', o)).join('')}</div></div>`;
+    const lead = st === 'followup' ? `<p class="lead mb40">Next step: ${esc(nextFact(pr) || pr.next || 'Follow-up call')}</p>` : '';
+    return `<section>${lead}${reachBlock(pr)}<h2 class="h2">Contact attempt</h2>${pr.attempts.length ? `<div class="block"><h3>Attempts so far</h3><ul class="notes">${pr.attempts.map((a) => `<li>${esc(a[0])} · ${esc(a[1])} · ${esc(a[2])} · ${esc(a[3])}</li>`).join('')}</ul></div>` : ''}
       <div class="form mt40"><div class="field"><p class="flabel" id="out-l">Outcome</p><div class="opts" role="radiogroup" aria-labelledby="out-l">${['Reached', 'Message left', 'No answer'].map((o) => pill(o, l.out === o, 'p-out', o)).join('')}</div>${e.out && !l.out ? '<p class="err">Outcome: choose one</p>' : ''}</div>
-        <div class="fields-row">${select({ id: 'p-ch', label: 'Channel', options: ['Phone', 'Email'], value: l.ch, bind: `T.pr.${pr.id}.log.ch`, style: 'flex:0 1 200px' })}${field({ id: 'p-note', label: 'Note (optional)', bind: `T.pr.${pr.id}.log.note`, value: l.note, style: 'flex:1 1 260px' })}</div><div class="form-end">${btn('primary', 'Save contact attempt', 'p-log')}</div></div></section>`;
+        ${under}
+        <div class="fields-row">${select({ id: 'p-ch', label: 'Channel', options: ['Phone', 'Email'], value: l.ch, bind: `T.pr.${pr.id}.log.ch`, style: 'flex:0 1 200px' })}${field({ id: 'p-note', label: 'Note (optional)', bind: `T.pr.${pr.id}.log.note`, value: l.note, style: 'flex:1 1 260px' })}</div>${panelEnd(btn('primary', st === 'followup' ? 'Save follow-up' : 'Save contact attempt', 'p-log'))}</div></section>`;
   }
+  // Who attends from the practice: ticks from the request, plus someone else by name.
+  function attTicks(pr, sel, other, otherOn, act, otherAct, bindOther, id) {
+    const names = uniq(reqNames(pr).concat(sel));
+    return `<div class="field"><p class="flabel" id="${id}-l">Who will attend from the practice</p><div class="opts" role="group" aria-labelledby="${id}-l">${names.map((n) => pill(n, sel.includes(n), act, n, '', 'checkbox')).join('')}${pill('Someone else', otherOn, otherAct, '1', '', 'checkbox')}</div>
+      ${otherOn ? field({ id: id + '-other', label: 'Their name', bind: bindOther, value: other, style: 'max-width:360px' }) : ''}</div>`;
+  }
+  const bookAttends = (b) => uniq((b.sel || []).concat(b.else && b.other.trim() ? [b.other.trim()] : [])).join(', ');
   function bookingPanel(pr) {
     const b = pr.book, e = b.err;
-    return `<section><h2 class="h2">Book the call</h2><div class="form mt40"><div class="fields-row">${field({ id: 'b-date', label: 'Date', bind: `T.pr.${pr.id}.book.date`, value: b.date, err: e.date && !b.date.trim() ? 'Date: choose a date' : '', live: 1 })}${field({ id: 'b-time', label: 'Time', bind: `T.pr.${pr.id}.book.time`, value: b.time, err: e.time && !b.time.trim() ? 'Time: choose a time' : '', live: 1 })}</div>
-      <div class="fields-row">${select({ id: 'b-ch', label: 'Channel', options: ['Phone', 'Email'], value: b.channel, bind: `T.pr.${pr.id}.book.channel`, style: 'flex:0 1 200px' })}${field({ id: 'b-att', label: 'Who will attend', bind: `T.pr.${pr.id}.book.attends`, value: b.attends, style: 'flex:1 1 260px' })}</div><div class="form-end">${btn('primary', 'Save booking', 'p-book')}</div></div></section>`;
+    return `<section>${reachBlock(pr)}<h2 class="h2">Book the call</h2><div class="form mt40"><div class="fields-row">${field({ id: 'b-date', label: 'Date', type: 'date', bind: `T.pr.${pr.id}.book.date`, value: isoD(b.date), err: e.date && !b.date.trim() ? 'Date: choose a date' : '', live: 1 })}${field({ id: 'b-time', label: 'Time', type: 'time', bind: `T.pr.${pr.id}.book.time`, value: hmT(b.time), err: e.time && !b.time.trim() ? 'Time: choose a time' : '', live: 1 })}</div>
+      ${select({ id: 'b-ch', label: 'Channel', options: ['Phone', 'Email'], value: b.channel, bind: `T.pr.${pr.id}.book.channel`, style: 'max-width:200px' })}
+      ${attTicks(pr, b.sel || [], b.other || '', !!b.else, 'b-att', 'b-else', `T.pr.${pr.id}.book.other`, 'b-att')}
+      ${panelEnd(btn('primary', 'Save booking', 'p-book'), pr.editBooking ? '' : link('Log another contact', 'p-another'))}</div></section>`;
   }
-  function recordBody(pr) {
+  function bookedPanel(pr) {
+    const b = pr.booking, ms = bookingMs(b), n = now();
+    const at = ms ? `${fmtDay(ms)}, ${fmtTime(ms)}` : `${noYear(b.date)}, ${b.time}`;
+    const att = splitNames(b.attends);
+    return `<section><h2 class="h2">Call booked</h2><p class="mt8">${esc([at, b.channel].concat(att.length ? [`From the practice: ${att.join(', ')}`] : []).join(' · '))}</p>
+      ${passed(pr) ? '<p class="strong mt24">Did the call happen?</p>' : ''}
+      ${panelEnd(btn('primary', 'Mark call as held', 'p-held'), link('Change the booking', 'p-rebook'), link('Call did not happen', 'p-dnh'))}</section>`;
+  }
+  function shortlistSec(pr, errLine) {
+    const x = pr.rec, r = prReport(pr), picks = prPicks(pr), B = `T.pr.${pr.id}.rec.`;
+    return `<div class="list" style="max-width:640px">${Object.keys(x.short).map((n) => { const c = r.byName[n] || { name: n, people: [] }; const on = x.short[n].on; const was = pickState(picks, c) !== 'off'; const mark = on && !was ? 'Added' : !on && was ? 'Removed' : ''; const k = c.people.filter((p) => x.short[n].people[p.name] !== false).length; return `<div class="check-row">${tick(on ? 'on' : 'off', 'r-short', n, 'Include ' + n)}<span><span class="strong">${esc(n)}</span>${c.people.length ? `<span class="small muted" style="display:block">${on && k < c.people.length ? `${k} of ${plural(c.people.length, 'person', 'people')}` : plural(c.people.length, 'person', 'people')}</span>` : ''}</span><span class="small muted">${mark}</span></div>`; }).join('')}</div>
+      ${select({ id: 'r-addshort', label: 'Add a clinic', prompt: 'Choose a clinic', options: r.clinics.filter((c) => !x.short[c.name]).map((c) => c.name), value: '', bind: B + 'addShort', style: 'max-width:360px' })}
+      <div class="field"><p class="flabel" id="r-status-l">Shortlist status</p><div class="opts" role="radiogroup" aria-labelledby="r-status-l" id="r-status">${['Confirmed with the practice', 'Not yet confirmed'].map((o) => pill(o, x.status === o, 'r-status', o)).join('')}</div>${errLine ? errLine('r-status') : ''}</div>`;
+  }
+  function recordBody(pr, quiet) {
     const x = pr.rec, r = prReport(pr), show = x.showErr, items = recItems(pr);
     const errAt = (id) => { const it = items.find((i) => i[1] === id); return show && it && (x.opened || {})[it[0]] ? it[3] : ''; };
     const errLine = (id) => (errAt(id) ? `<p class="err" id="${id}-err">${esc(errAt(id))}</p>` : '');
@@ -1141,35 +1388,53 @@
     const after = r.count - removed.reduce((s, c) => s + c.drop, 0);
     const opts = [''].concat(r.quiet.concat(r.clinics.filter((c) => !r.quiet.includes(c))).flatMap((c) => c.people.map((p) => `${c.name} · ${p.name}`)));
     const v = toInt(String(x.value).replace(/[$,\s]/g, ''));
-    const picks = prPicks(pr);
     const sec = (L, name, inner) => {
       const st = secState(pr, L), open = x.open === L;
       return `<li class="rec-sec" id="sec-${L}"><button type="button" class="fold-btn" data-act="rec-open" data-arg="${L}" aria-expanded="${open}"><span class="rl">${L}</span><span>${esc(name)}</span><span class="rs${st === 'done' ? '' : ' muted'}">${st === 'done' ? 'Done' : st === 'progress' ? 'In progress' : 'To do'}</span>${ic(open ? 'chevron-up' : 'chevron-down')}</button>${open ? `<div class="sbody">${inner()}</div>` : ''}</li>`;
     };
-    const A = () => `<div class="fields-row">${select({ id: 'r-ch', label: 'Channel', options: ['', 'Phone', 'Email'], value: x.channel, bind: B + 'channel', err: errAt('r-ch'), style: 'flex:0 1 160px' })}${field({ id: 'r-fp', label: 'From the practice', bind: B + 'fromP', value: x.fromP, err: errAt('r-fp'), live: 1 })}${field({ id: 'r-frh', label: 'From Referral Health', bind: B + 'fromRH', value: x.fromRH, err: errAt('r-frh'), live: 1 })}</div>`;
+    const names = attendeeOpts(pr);
+    const A = () => `${select({ id: 'r-ch', label: 'Channel', options: ['', 'Phone', 'Email'], value: x.channel, bind: B + 'channel', err: errAt('r-ch'), style: 'max-width:160px' })}
+      <div class="field" id="r-fp"><p class="flabel" id="r-fp-l">From the practice</p><div class="opts" role="group" aria-labelledby="r-fp-l">${names.map((n) => pill(n, (x.fpSel || []).includes(n), 'r-fp-tick', n, '', 'checkbox')).join('')}${pill('Someone else', !!x.fpElse, 'r-fp-else', '1', '', 'checkbox')}</div>
+        ${x.fpElse ? field({ id: 'r-fp-other', label: 'Their name', bind: B + 'fpOther', value: x.fpOther, live: 1, style: 'max-width:360px' }) : ''}${errLine('r-fp')}</div>
+      ${field({ id: 'r-frh', label: 'From Referral Health', bind: B + 'fromRH', value: x.fromRH, err: errAt('r-frh'), live: 1, style: 'max-width:360px' })}`;
     const Bsec = () => `<p class="small muted">Does not change the practice’s report. Listed in the summary.</p>
       ${x.corr.map((c, i) => `<div class="field"><p class="flabel" id="rc-${i}">${esc(c.key)}</p><div class="opts" role="radiogroup" aria-labelledby="rc-${i}">${['Retired', 'Moved', 'On leave', 'Same as another', 'Number wrong', 'Other'].map((t) => pill(t, c.type === t, 'r-corr-type', `${i}|${t}`)).join('')}</div>${field({ id: 'r-cn-' + i, label: 'Note', bind: `${B}corr.${i}.note`, value: c.note })}</div>`).join('')}
       ${x.corr.length ? '' : `<label class="tick-label">${tick(x.noCorr ? 'on' : 'off', 'r-nocorr', '1', 'No corrections')}No corrections</label>`}
       ${x.corrAdd ? select({ id: 'r-corr', label: 'Add a correction', prompt: 'Choose a person', options: opts.filter(Boolean), value: '', bind: B + 'corrPick', err: errAt('r-corr'), style: 'max-width:480px' }) : `<p>${link('Add a correction', 'r-corr-add')}</p>`}
       <div class="field"><label for="r-count">Count used</label><div class="inline-field"><input class="input${errAt('r-count') ? ' bad' : ''}" style="max-width:120px" id="r-count" inputmode="numeric" data-bind="${B}count" data-live="1" value="${esc(x.count)}"><span class="small">Report count: ${r.count}. After corrections: ${after}.</span>${String(after) === String(x.count) ? '' : link(`Use ${after}`, 'r-use-count', after)}</div>${errLine('r-count')}</div>
       ${String(r.count) !== String(x.count).trim() ? field({ id: 'r-creason', label: 'Why the count differs from the report', bind: B + 'countReason', value: x.countReason, err: errAt('r-creason'), live: 1 }) : ''}`;
+    const givenOpts = uniq(fpNames(x)).concat(['Someone else']);
     const C = () => !r.quiet.length ? '<p>Nobody had gone quiet. No drop to value.</p>' : `
       <div class="inline bottom">${x.notGiven ? '' : field({ id: 'r-value', label: 'Value per referral, as given ($)', bind: B + 'value', value: x.value, err: errAt('r-value'), live: 1, inputmode: 'numeric', style: 'flex:0 1 300px', help: `On their report: ${money(prValue(pr).v)}, ${prValue(pr).own ? 'their own figure' : 'Referral Health’s average'}.` })}<label class="tick-label">${tick(x.notGiven ? 'on' : 'off', 'r-notgiven', '1', 'Not given')}Not given</label></div>
       ${x.notGiven ? field({ id: 'r-ngw', label: 'Why it was not given', bind: B + 'notGivenWhy', value: x.notGivenWhy, err: errAt('r-ngw'), live: 1 }) : `
-      ${select({ id: 'r-given', label: 'Given by', prompt: 'Choose who gave the figure', options: x.fromP.split(',').map((s) => s.trim()).filter(Boolean), value: x.givenBy, bind: B + 'givenBy', err: errAt('r-given'), style: 'max-width:300px' })}
+      ${select({ id: 'r-given', label: 'Given by', prompt: 'Choose who gave the figure', options: givenOpts, value: x.givenBy, bind: B + 'givenBy', err: x.givenBy === 'Someone else' ? '' : errAt('r-given'), style: 'max-width:300px' })}
+      ${x.givenBy === 'Someone else' ? field({ id: 'r-given-other', label: 'Their name', bind: B + 'givenOther', value: x.givenOther, err: errAt('r-given'), live: 1, style: 'max-width:300px' }) : ''}
       <div class="field"><p class="flabel">Basis</p><p>Per month</p><p class="help">The count is one month against another, so the estimate is per month.</p></div>
       <div class="field"><p class="flabel">Estimate</p>${x.value && /^\d+$/.test(String(x.count).trim()) ? `<p class="strong">${money(v)} × ${toInt(x.count)} referrals = ${money(v * toInt(x.count))} per month</p>` : ''}${x.override ? field({ id: 'r-est', label: 'Estimate ($ per month)', bind: B + 'estimate', value: x.estimate, live: 1 }) : x.value && /^\d+$/.test(String(x.count).trim()) ? `<p>${link('Set a different figure', 'r-override')}</p>` : ''}</div>
       ${field({ id: 'r-worked', label: 'How it was worked', bind: B + 'worked', value: x.worked || (x.value && /^\d+$/.test(String(x.count).trim()) ? `${money(v)} × ${toInt(x.count)} referrals` : ''), err: errAt('r-worked'), live: 1 })}
       <div class="field"><label class="tick-label">${tick(x.said ? 'on' : 'off', 'r-said', '1', 'I said it was an estimate, not a promise')}I said it was an estimate, not a promise</label>${errLine('r-said')}</div>`}`;
-    const Dsec = () => `<div class="list" style="max-width:640px">${Object.keys(x.short).map((n) => { const c = r.byName[n] || { name: n, people: [] }; const on = x.short[n].on; const was = pickState(picks, c) !== 'off'; const mark = on && !was ? 'Added' : !on && was ? 'Removed' : ''; return `<div class="check-row">${tick(on ? 'on' : 'off', 'r-short', n, 'Include ' + n)}<span><span class="strong">${esc(n)}</span>${c.people.length ? `<span class="small muted" style="display:block">${plural(c.people.length, 'person', 'people')}</span>` : ''}</span><span class="small muted">${mark}</span></div>`; }).join('')}</div>
-      ${select({ id: 'r-addshort', label: 'Add a clinic', prompt: 'Choose a clinic', options: r.clinics.filter((c) => !x.short[c.name]).map((c) => c.name), value: '', bind: B + 'addShort', style: 'max-width:360px' })}
-      <div class="field"><p class="flabel" id="r-status-l">Shortlist status</p><div class="opts" role="radiogroup" aria-labelledby="r-status-l" id="r-status">${['Confirmed with the practice', 'Not yet confirmed'].map((o) => pill(o, x.status === o, 'r-status', o)).join('')}</div>${errLine('r-status')}</div>`;
-    const Esec = () => `<div class="field"><p class="flabel" id="r-plans-l">Plans discussed</p><div class="opts" role="group" aria-labelledby="r-plans-l" id="r-plans">${['Tier A', 'Tier B', 'Tier C', 'Neither'].map((o) => pill(o, (x.plans || '').split(' and ').includes(o), 'r-plans', o, '', 'checkbox')).join('')}</div>${errLine('r-plans')}</div>
-      ${field({ id: 'r-pn', label: 'Plan notes', bind: B + 'planNotes', value: x.planNotes })}${field({ id: 'r-q', label: 'Questions and objections', bind: B + 'questions', value: x.questions, textarea: true })}`;
-    const F = () => `<div class="field"><p class="flabel" id="r-outcome-l">Outcome</p><div class="opts" role="radiogroup" aria-labelledby="r-outcome-l" id="r-outcome">${['Signed up', 'Follow-up due', 'Not now'].map((o) => pill(o, x.outcome === o, 'r-outcome', o)).join('')}</div>${errLine('r-outcome')}</div>
+    const Dsec = () => shortlistSec(pr, errLine);
+    const isTier = false;
+    const Esec = () => `<div class="field"><p class="flabel" id="r-needs-l">What they need (optional)</p><div class="opts" role="group" aria-labelledby="r-needs-l">${NEEDS.map((o) => pill(o, (x.needs || []).includes(o), 'r-needs', o, '', 'checkbox')).join('')}</div></div>
+      <div class="field"><p class="flabel" id="r-talked-l">Levels talked about (optional)</p><div class="opts col" role="group" aria-labelledby="r-talked-l">${TIERS.map((t) => pill(TIER_OPT[t], (x.talked || []).includes(t), 'r-talked', t, '', 'checkbox')).join('')}</div><p class="help">The level is chosen after the call, at the follow-up.</p></div>
+      ${field({ id: 'r-pn', label: 'Notes on the level', bind: B + 'planNotes', value: x.planNotes })}${field({ id: 'r-q', label: 'Questions and objections', bind: B + 'questions', value: x.questions, textarea: true })}`;
+    const F = () => isTier
+      ? `<p class="strong">Outcome: Signed up</p><h3 class="h3 mt24">Start contacting the confirmed clinics</h3>
+        <div class="fields-row">${field({ id: 'r-jh', label: 'Who holds it', bind: B + 'jobHolder', value: x.jobHolder, err: errAt('r-jh'), live: 1 })}${field({ id: 'r-jd', label: 'Start by', bind: B + 'jobDate', value: x.jobDate, err: errAt('r-jd'), live: 1 })}</div>
+        ${x.status === 'Not yet confirmed' ? '<p class="small mt8">The shortlist is not confirmed (section D). This job will be blocked until it is.</p>' : ''}`
+      : `<div class="field"><p class="flabel" id="r-outcome-l">Outcome</p><div class="opts" role="radiogroup" aria-labelledby="r-outcome-l" id="r-outcome">${[['Follow-up due', 'Follow up on a date'], ['Not now', 'Not now']].map(([v, lab]) => pill(lab, x.outcome === v, 'r-outcome', v)).join('')}</div>${errLine('r-outcome')}</div>
       ${x.outcome === 'Not now' ? field({ id: 'r-reason', label: 'Reason', bind: B + 'reason', value: x.reason, err: errAt('r-reason'), live: 1 }) : `${field({ id: 'r-ns', label: 'Next step: what happens', bind: B + 'nextStep', value: x.nextStep, err: errAt('r-ns'), live: 1, help: x.notGiven ? 'Say how you will get the value per referral.' : '' })}<div class="fields-row">${field({ id: 'r-nh', label: 'Next step: who holds it', bind: B + 'nextHolder', value: x.nextHolder, err: errAt('r-nh'), live: 1 })}${field({ id: 'r-nd', label: 'Next step: date', bind: B + 'nextDate', value: x.nextDate, err: errAt('r-nd'), live: 1, help: x.outcome === 'Follow-up due' ? 'This is the follow-up date.' : '' })}</div>`}`;
-    return `<section><h2 class="h2">Conversation record</h2><p class="small muted mt8">Call held on ${esc(noYear(pr.held))}. Draft by ${esc(x.editor || pr.holder || x.fromRH)}. Saved as you type.</p><p class="mt8">${link('Leave as draft', 'go', 'home')}</p>
-      <ul class="rec-list">${sec('A', 'Who was on the call', A)}${sec('B', 'Corrections to the report', Bsec)}${sec('C', 'Value and estimate', C)}${sec('D', 'Shortlist', Dsec)}${sec('E', 'Plans and questions', Esec)}${sec('F', 'Outcome and next step', F)}</ul><div class="form-end">${btn('primary', 'Complete record', 'p-complete')}</div></section>`;
+    return `<section><h2 class="h2">Conversation record</h2><p class="small muted mt8">Call held on ${esc(noYear(pr.held))}. Draft by ${esc(x.editor || pr.holder || x.fromRH)}. Saved as you type.</p>
+      <ul class="rec-list">${sec('A', 'Who was on the call', A)}${sec('B', 'Corrections to the report', Bsec)}${sec('C', 'Value and estimate', C)}${sec('D', 'Shortlist', Dsec)}${sec('E', 'Help needed and levels talked about', Esec)}${sec('F', 'Outcome and next step', F)}</ul>${panelEnd(btn(quiet ? 'outline' : 'primary', 'Complete record', 'p-complete'), quiet ? '' : link('Leave as draft', 'go', 'home'))}</section>`;
+  }
+  // Level block in the summary email: (a) a level chosen, (b) not yet, (c) not now. No prices, no "plans".
+  function levelBlock(pr) {
+    const x = pr.rec, n = confirmedN(pr), confirmed = x.status === 'Confirmed with the practice';
+    // Decision 45: the level is chosen after the call, so the summary never carries a chosen level.
+    void n; void confirmed;
+    if (x.outcome === 'Not now') return ['What happens now', 'You chose not to go further for now. Nobody from Referral Health will contact you or the clinics on your shortlist. Your report stays yours, and you can ask us again at any time.'];
+    const t = (x.talked || []).filter((v) => TIER_TALKED[v]);
+    return ['How much help suits you', t.length ? ['You do not need to choose until you are ready. Whatever you choose, we contact your confirmed clinics for you. We talked about:'].concat(t.map((v) => TIER_TALKED[v]), ['When you choose, it is paid for by subscription.']).join('\n') : 'We did not get to this on the call. We will talk it through with you next.'];
   }
   function emailBlocks(pr) {
     const x = pr.rec, r = prReport(pr), removed = removedClinics({ corr: x.corr }, r), used = toInt(x.count), est = recEst(pr);
@@ -1177,25 +1442,27 @@
     const corrLines = x.corr.map((c) => { const smp = K.record.corrections.find((s) => `${s.clinic} · ${s.person}` === c.key && s.type === c.type); const [cl, p] = c.key.split(' · '); return `${cl}: ${smp ? smp.emailLine : `${p}, ${String(c.type || 'Other').toLowerCase()}.`}`; });
     const drop = `${used === 1 ? '1 fewer referral' : `${used} fewer referrals`} in ${MN[2]} than in ${MN[0]}, from the ${r.quiet.length - removed.length} clinics that have gone quiet.` + (used !== r.count ? `\nYour report shows ${r.count}. We used ${used} after these corrections from our conversation:\n${corrLines.join('\n')}\nYour report itself has not changed.` : '');
     const confirmed = x.status === 'Confirmed with the practice';
-    const list = Object.keys(x.short).filter((n) => x.short[n].on).map((n) => { const c = r.byName[n] || { people: [] }; const ppl = c.people.filter((p) => x.short[n].people[p.name] !== false).map((p) => p.name); return `${n}${ppl.length ? ': ' + ppl.join(', ') : ''}`; });
-    const shortText = (confirmed ? `Confirmed with you on ${E.confirmedOn}:\n` : 'Not yet confirmed:\n') + list.join('\n') + (confirmed ? '' : '\nWe will confirm it with you before anything goes out.') + '\nNothing goes to any referrer who is not on your confirmed shortlist.';
-    const TIER = { 'Tier A': 'Social media marketing', 'Tier B': 'Social media marketing and a newsletter', 'Tier C': 'Social media marketing, a newsletter and in-person visits' };
-    const picked = (x.plans || '').split(' and ').filter((t) => TIER[t]);
-    const plans = picked.length ? picked.map((t) => TIER[t]).join('\n') + (picked.includes('Tier C') ? '\nIn-person visits are only to the referrers on your confirmed shortlist.' : '') : 'We did not discuss a plan.';
-    const next = x.nextStep === K.record.nextStep && x.nextHolder === K.record.nextHolder ? E.nextLine : `${x.nextStep}. ${x.nextHolder} will do this by ${noYear(x.nextDate)}.`;
+    const list = shortList(pr).map((c) => `${c.name}${c.people.length ? ': ' + c.people.join(', ') : ''}`);
+    const callDay = pr.held && pr.held !== 'earlier' ? longDay(pr.held) : E.callDate;
+    const shortText = (confirmed ? `Confirmed with you on ${callDay}:\n` : 'Not yet confirmed:\n') + list.join('\n') + (confirmed ? '' : '\nWe will confirm it with you before anything goes out.') + '\nNothing goes to any referrer who is not on your confirmed shortlist.';
+    const [lh, lt] = levelBlock(pr);
+    const tier = TIERS.includes(x.level);
+    const next = tier || x.outcome === 'Not now' ? '' : x.nextStep === K.record.nextStep && x.nextHolder === K.record.nextHolder ? E.nextLine : `${x.nextStep}. ${x.nextHolder} will do this by ${noYear(x.nextDate)}.`;
     const blk = (head, text) => `<div class="eblock"><p class="flabel muted">${esc(head)}</p><p class="pre">${esc(text)}</p></div>`;
     const estTxt = `How it was worked: ${x.override ? x.worked : `${money(v)} × ${used} referrals.`}\nIt is the value of the referrals that came in ${MN[0]} and did not come in ${MN[2]}. One month’s difference, at your own figure.`;
     const estPair = est != null && !x.notGiven && r.quiet.length
       ? `<div class="eblock"><p class="flabel muted">The estimate</p><p class="est-fig">${money(est)} per month.</p><p class="pre">${esc(estTxt)}</p><p class="strong mt8">This is an estimate, not a promise. It is not a forecast of referrals or income.</p></div>`
       : blk('The estimate', x.notGiven ? `We did not work out an estimate, because we do not yet have your value per referral. ${x.nextStep}` : `We did not work out an estimate. Nobody had gone quiet between ${MN[0]} and ${MN[2]}, so there was no drop to value.`);
-    return (x.notGiven || !r.quiet.length ? '' : blk('Your value per referral', `${money(v)}, given by ${x.givenBy}.`)) + blk('The drop in referrals', drop) + estPair + blk(confirmed ? 'Your shortlist' : 'Your first pick', shortText) + blk('Plans we discussed', plans) + blk('Next step', next) + blk('Your report', `Your report is still here: ${E.reportLink}. It is built from your referral numbers only. No patient records.`);
+    return (x.notGiven || !r.quiet.length ? '' : blk('Your value per referral', `${money(v)}, given by ${givenName(x)}.`)) + blk('The drop in referrals', drop) + estPair + blk(confirmed ? 'Your shortlist' : 'Your first pick', shortText) + blk(lh, lt) + (next ? blk('Next step', next) : '') + blk('Your report', `Your report is still here: ${E.reportLink}. It is built from your referral numbers only. No patient records.`);
   }
+  // "Hi {first name of the person who takes the call}," or "Hello," when no name is held.
+  const greetFor = (pr) => { const q = reqInfo(pr); return q && q.takes ? `Hi ${q.takes.split(' ')[0]},` : 'Hello,'; };
   function emailBody(pr, sent) {
     const sm = pr.sum, x = pr.rec;
-    const greet = `Hi ${(pr.isK && P.request ? P.request.fields.name : 'there').split(' ')[0]},`;
+    const greet = greetFor(pr);
     if (sent) {
-      return `<section><h2 class="h2">Summary email</h2><p class="small muted mt8">Sent ${esc(sm.sent.at)}</p>
-        <dl class="facts mt24"><dt>To</dt><dd>${esc(sm.sent.to)}</dd><dt>From</dt><dd>${esc(E.from)}</dd><dt>Subject</dt><dd class="strong">${esc(E.subject)}</dd></dl>
+      return `<section><h2 class="h2">Summary email</h2><p class="small muted mt8">${sm.sent.at ? `Sent ${esc(sm.sent.at)}` : 'Sent'}</p>
+        <dl class="facts mt24"><dt>To</dt><dd>${esc(sm.sent.to || sm.to || 'The practice')}</dd><dt>From</dt><dd>${esc(E.from)}</dd><dt>Subject</dt><dd class="strong">${esc(E.subject)}</dd></dl>
         <div class="email mt40"><p>${esc(greet)}</p><p>${esc(sm.opening)}</p>${emailBlocks(pr)}<p>${esc(sm.closing)}</p><p class="pre">${esc(E.signoff)}</p></div></section>`;
     }
     return `<section><h2 class="h2">Summary email</h2>
@@ -1207,34 +1474,101 @@
         <p class="small muted">Filled from the record. To change it, edit the record.</p>
         ${emailBlocks(pr)}
         <div class="field"><label for="e-close">Closing (yours to write)</label><textarea class="input" id="e-close" data-bind="T.pr.${pr.id}.sum.closing">${esc(sm.closing)}</textarea></div>
-        <p class="pre">${esc(E.signoff)}</p></div><div class="form-end">${btn('primary', sm.sending ? 'Sending…' : sm.failed ? 'Try again' : 'Send summary', 'p-send', { busy: sm.sending })}${link('Edit the record', 'p-edit-record')}</div></section>`;
+        <p class="pre">${esc(E.signoff)}</p></div>${panelEnd(btn('primary', sm.sending ? 'Sending…' : sm.failed ? 'Try again' : 'Send summary', 'p-send', { busy: sm.sending }), link('Edit the record', 'p-edit-record'))}</section>`;
   }
+  /* ---------- Tell the practice (after a closing that changes what the practice sees) ---------- */
+  function tellMsg(pr) {
+    const t = pr.tell, n = confirmedN(pr);
+    // One message per outcome: only a no-show says "missed".
+    const opener = t.what === 'Moved to another time' ? null : t.what === 'Called off' ? `Your call on ${t.callDay} did not go ahead.` : `We missed you for your call on ${t.callDay}.`;
+    if (t.kind === 'noshow-follow') return `${opener || 'As agreed, we will find another time for your call.'} We will be in touch on ${longDay(t.date)}. Nothing goes to any referrer in the meantime.`;
+    if (t.kind === 'noshow-notnow') return `${opener ? opener.replace(/\.$/, ', so we have stopped here for now.') : 'As agreed, your call will not go ahead for now.'} Nobody from Referral Health will contact you or the clinics you picked. Your report stays yours, and you can ask for a free call again at any time.`;
+    if (t.kind === 'notnow-follow') return 'Thank you for letting us know. Nobody from Referral Health will contact you or the clinics on your shortlist. Your report stays yours, and you can ask us again at any time.';
+    const tier = pr.level.tier;
+    return `Thank you for choosing how much help you need. ${TIER_EMAIL[tier]} It is paid for by subscription. ${t.kind === 'signed-blocked' ? 'We start contacting your clinics once we have confirmed them with you.' : `We start contacting your ${plural(n, 'confirmed clinic', 'confirmed clinics')} by ${longDay(pr.job.date)}.`}`;
+  }
+  const tellSubject = (t) => (/^noshow/.test(t.kind) ? 'Your call with Referral Health' : 'Your set-up with Referral Health');
+  function newTell(pr, kind, o) { const q = reqInfo(pr); return Object.assign({ kind, to: q ? uniq([q.askedC, q.takesC]).join(', ') : '', opening: '', other: false, how: '', note: '', sending: false, failed: false, toErr: '', howErr: false }, o || {}); }
+  function tellPanel(pr) {
+    const t = pr.tell, B = `T.pr.${pr.id}.tell.`;
+    const other = t.other ? `<div class="block"><div class="field"><p class="flabel" id="tl-how">How</p><div class="opts" role="radiogroup" aria-labelledby="tl-how">${['Phone', 'In person'].map((o) => pill(o, t.how === o, 'p-tell-how', o)).join('')}</div>${t.howErr && !t.how ? '<p class="err">How: choose one</p>' : ''}</div>${field({ id: 'tl-note', label: 'Note (optional)', bind: B + 'note', value: t.note })}<p>${link('Save', 'p-tell-save')}</p></div>` : '';
+    return `<section>${reachBlock(pr)}<h2 class="h2">Tell the practice</h2>
+      ${t.failed ? `<div class="alert mt24" role="alert"><p class="a1 err">Message not sent. Draft kept.</p><p class="acts">${link('Try again', 'p-tell-send')}${link('Change the address', 'p-tell-to')}</p></div>` : ''}
+      <div class="form mt40">${field({ id: 'tl-to', label: 'To', bind: B + 'to', value: t.to, err: t.toErr, live: 1, style: 'max-width:560px' })}
+        <div class="field"><label for="tl-open">Opening (optional)</label><textarea class="input" id="tl-open" data-bind="${B}opening">${esc(t.opening)}</textarea></div>
+        <div class="field"><p class="flabel">Message</p><div class="email"><div class="eblock"><p class="flabel muted">Subject</p><p class="strong">${esc(tellSubject(t))}</p></div><p>${esc(greetFor(pr))}</p><p class="pre">${esc(tellMsg(pr))}</p><p class="pre">${esc(E.signoff.replace(/^Peter/, pr.holder || 'Peter'))}</p></div></div>
+        ${other}
+        ${panelEnd(btn('primary', t.sending ? 'Sending…' : 'Send to the practice', 'p-tell-send', { busy: t.sending }), t.other ? '' : link('Told them another way', 'p-tell-other'))}</div></section>`;
+  }
+  /* ---------- Step 3: start contacting the confirmed clinics (decision 37) ---------- */
+  function jobPanel(pr) {
+    const j = pr.job, tier = pr.level.tier, list = shortList(pr), B = `T.pr.${pr.id}.job.`;
+    const covers = ['Contacting the confirmed clinics directly', 'Social posts about the practice'].concat(tier !== 'Tier A' ? ['Newsletter (coming later)'] : [], tier === 'Tier C' ? ['Visits to the confirmed clinics'] : []);
+    const blocked = j.blocked ? `<div class="alert amber mt24" role="status"><p class="a1">Blocked: shortlist not confirmed. Contacting cannot start until the clinics are confirmed with the practice.</p><p class="acts">${link('Confirm the shortlist', 'p-job-confirm')}</p></div>` : '';
+    const confirm = j.blocked && j.confirmOpen ? `<div class="block">${shortlistSec(pr)}</div>` : '';
+    const edit = j.edit ? `<div class="fields-row mt24">${field({ id: 'j-h', label: 'Who holds it', bind: B + 'holder', value: j.holder, live: 1 })}${field({ id: 'j-d', label: 'Start by', bind: B + 'date', value: j.date, live: 1 })}</div>` : '';
+    const reason = j.blocked ? `<p class="muted mt16" id="job-reason">Confirm the shortlist first. Contacting cannot start until the clinics are confirmed with the practice.</p>` : '';
+    return `<section><h2 class="h2">Start contacting the confirmed clinics</h2>${blocked}${confirm}
+      <dl class="facts mt24"><dt>Level</dt><dd>${esc(`${tier} · ${TIER_LINE[tier]}`)}</dd><dt>${j.blocked ? `Shortlist, not yet confirmed (${list.length})` : `Confirmed clinics (${list.length})`}</dt><dd>${list.map((c) => `<span class="block-line">${esc(c.name)}${c.people.length ? `<span class="small muted">${esc(c.people.join(', '))}</span>` : ''}</span>`).join('')}</dd>
+        <dt>What this level covers</dt><dd>${covers.map((c) => `<span class="block-line">${esc(c)}</span>`).join('')}</dd>${j.edit ? '' : `<dt>Who holds it</dt><dd>${esc(j.holder)}</dd><dt>Start by</dt><dd>${esc(noYear(j.date))}</dd>`}</dl>
+      ${edit}${reason}
+      ${panelEnd(btn('primary', 'Mark contacting started', 'p-job-start', { disabled: !!j.blocked, describedby: j.blocked ? 'job-reason' : undefined }), j.blocked ? link('Confirm the shortlist', 'p-job-confirm') : '', link(j.edit ? 'Done' : 'Change holder or date', 'p-job-edit'))}</section>`;
+  }
+  /* ---------- Banners and the one ending band ---------- */
+  function changedBanner(pr) {
+    const c = pr.changed; if (!c || c.ack) return '';
+    const lines = [].concat((c.added || []).length ? [`Clinics added: ${c.added.join(', ')}`] : [], (c.removed || []).length ? [`Clinics removed: ${c.removed.join(', ')}`] : [], (c.people || []).map((p) => `People changed: ${p}`));
+    const items = (c.items || []).map((i) => `<p>${esc(i.field === 'Contact' ? 'Contact details' : i.field)}: <span class="muted">${esc(i.old)}</span> → <span class="strong">${esc(i.now)}</span></p>`).join('');
+    return `<div class="alert mb40" role="status"><p class="a1">Changed by the practice, ${esc(c.at)}</p>${lines.map((l) => `<p>${esc(l)}</p>`).join('')}${items}<p class="acts">${link('Acknowledge', 'p-ack')}</p></div>`;
+  }
+  function withdrewBanner(pr, inPanel) {
+    const w = pr.withdrew; if (!w || (w.ack && !inPanel)) return '';
+    return `<div class="alert${inPanel ? '' : ' mb40'}" role="status"><p class="a1">Withdrew after the call, ${esc(shortD(w.at))}</p><p>The practice stopped the set-up. Do not contact the practice or its clinics.</p>${w.closed.map((c) => `<p>${esc(`Closed: ${c.job}, ${c.holder}, due ${noYear(c.due)}.`)}</p>`).join('')}${inPanel || w.ack ? '' : `<p class="acts">${link('Acknowledge', 'p-wd-ack')}</p>`}</div>`;
+  }
+  function endText(pr) {
+    const st = stage(pr), n = confirmedN(pr), holder = (pr.rec && pr.rec.nextHolder) || pr.holder;
+    if (st === 'sent' && pr.followupDue) return `Summary sent ${shortD(pr.sum.sent.at) || noYear(pr.sum.sent.at)}. Next: follow-up call on ${shortD(pr.followupDue)}, ${holder}.`;
+    if (st === 'sent') return pr.sum.sent.at ? `Summary sent ${shortD(pr.sum.sent.at)}.` : 'Summary sent.';
+    if (st === 'fuwait') return `Next: follow-up call on ${shortD(pr.followupDue)}, ${pr.holder}.`;
+    if (st === 'job') { const lv = `Signed up ${shortD(pr.level.at)}: ${pr.level.tier}, ${TIER_LINE[pr.level.tier]}.`; return pr.job.blocked ? `${lv} Contacting is blocked until the shortlist is confirmed.` : `${lv} Next: start contacting ${plural(n, 'confirmed clinic', 'confirmed clinics')}, ${pr.job.holder}, by ${shortD(pr.job.date)}.`; }
+    if (st === 'started') return `Contacting started ${shortD(pr.job.started.at)}, ${pr.job.started.who}. ${plural(n, 'confirmed clinic', 'confirmed clinics')}. Nothing more is owed here for now.`;
+    if (st === 'withdrew') return `Withdrew after the call, ${shortD(pr.withdrew.at)}. Nothing more is owed here.`;
+    if (st === 'cancelled') return cancelPassed(pr) ? `Cancelled by the practice ${shortD(pr.cancelled)}. The booked time had passed.` : `Request cancelled ${shortD(pr.cancelled)}, before the call. Nothing more is owed here.`;
+    if (st === 'closed' && pr.notNow) {
+      const head = `Not now, ${shortD(pr.notNow.at)}. Reason: ${pr.notNow.reason}.`;
+      if (pr.told && pr.told.what === 'Summary email') return `${head} Told in the summary sent ${shortD(pr.told.at)}. Nothing more is owed here.`;
+      if (pr.told) return `${head} Practice told ${shortD(pr.told.at)}, by ${pr.told.how || pr.told.what.toLowerCase()}. Nothing more is owed here.`;
+      return `${head} Nothing more is owed here.`;
+    }
+    if (st === 'closed') return pr.closed;
+    return '';
+  }
+  const endBand = (pr) => `<p class="lead end-band" role="status">${esc(endText(pr))}</p>`;
   function viewPracticePage() {
     const id = S.route.replace('practice-', '');
     if (id === 'kellaway') kellaway();
     const pr = S.T.pr[id]; if (!pr) { go('home'); return ''; }
     const st = stage(pr);
-    const links = subLinks(pr);
-    const sub = `${esc(statusOf(pr))} · ${esc(pr.holder || 'Unassigned')}${links ? `<span class="sub-links">${links}</span>` : ''}`;
+    const lead = pageLead(pr);
+    const sub = `${esc(statusOf(pr))} · ${esc(pr.holder || 'Unassigned')}${lead ? ` · ${esc(lead)}` : ''}`;
     let main = '', seenInline = false;
+    const sentEmail = () => (pr.sum.sent && pr.rec && (pr.sum.sent.at || pr.sum.sent.to) ? `<div class="mt96">${emailBody(pr, true)}</div>` : '');
     if (pr.card) main = `${pr.card.then === 'held' ? '<p class="status" role="status">Call marked as held.</p>' : ''}<div class="proto-card"><p class="small muted">Prototype</p><p class="h2 mt8">${esc(W.timePasses)} ${esc(pr.card.label)}.</p><div class="mt24">${btn('primary', W.continue, 'p-card')}</div></div>`;
-    else if (st === 'new') { main = `<p>Claim this to become its holder.</p>${seenSection(pr)}`; seenInline = true; }
-    else if (st === 'contact' || st === 'followup') main = (st === 'followup' ? `<p class="lead mb40">Next step: ${esc(nextFact(pr) || pr.next || 'Follow-up call')}</p>` : '') + contactPanel(pr);
+    else if (st === 'new') { main = `<section><p>Claim this to become its holder.</p>${panelEnd(btn('primary', 'Claim', 'p-claim'))}</section><div class="mt96">${seenSection(pr)}</div>`; seenInline = true; }
+    else if (st === 'contact' || st === 'followup') main = contactPanel(pr);
     else if (st === 'booking') main = bookingPanel(pr);
-    else if (st === 'booked') { const b = pr.booking, attOut = b.attends && b.attends !== 'Not given' && (passed(pr) || !pageLead(pr).endsWith(b.attends)); main = (pr.dnh.open ? `${dnhPanel(pr)}<div class="mt96">` : '<div>') + prepBody(pr, attOut ? b.attends : '') + '</div>'; seenInline = true; }
+    else if (st === 'booked') { main = `${pr.dnh.open ? dnhPanel(pr) : bookedPanel(pr)}<div class="mt96">${prepBody(pr)}</div>`; seenInline = true; }
     else if (st === 'record') main = recordBody(pr);
     else if (st === 'summary') main = emailBody(pr, false);
-    else if (st === 'sent') {
-      const o = pr.rec.outcome;
-      const rest = o === 'Follow-up due' ? ['Nothing more is owed on this call.', `The follow-up comes back to Home on ${noYear(pr.rec.nextDate)}, with ${pr.rec.nextHolder}.`] : o === 'Signed up' ? ['This practice has signed up. Nothing more is owed on this call.', ''] : ['Outcome: not now. Nothing more is owed on this call.', ''];
-      main = `<p class="lead">${pr.sum.sent.to ? `Sent to ${esc(pr.sum.sent.to)}. ` : ''}${esc(rest[0])}</p>${rest[1] ? `<p class="mt8">${esc(rest[1])}</p>` : ''}<div class="mt64">${emailBody(pr, true)}</div>`;
-    } else if (st === 'cancelled') main = `<p class="lead">The practice cancelled its call request on ${esc(pr.cancelled)}.</p>${pr.booking ? `<p class="mt8">The call booked for ${esc(noYear(pr.booking.date))}, ${esc(pr.booking.time)} will not go ahead.</p>` : ''}<p class="mt8">Nothing more is owed here.</p>`;
-    else if (st === 'closed') main = `<p>${esc(pr.closedBand || 'Nothing more is owed here.')}</p>`;
-    const changed = pr.changed && !pr.changed.ack && !pr.changed.seeded ? `<div class="alert mb40" role="status"><p class="a1">Changed by the practice, ${esc(pr.changed.at)}</p>${pr.changed.items.map((c) => `<p>${esc(c.field)}: <span class="muted">${esc(c.old)}</span> → <span class="strong">${esc(c.now)}</span></p>`).join('')}<p class="acts">${link('Acknowledge', 'p-ack')}</p></div>` : '';
+    else if (st === 'tell') main = tellPanel(pr);
+    else if (st === 'job') main = `${endBand(pr)}<div class="mt40">${jobPanel(pr)}</div>${sentEmail()}`;
+    else if (st === 'withdrew') main = `<section>${withdrewBanner(pr, true)}${panelEnd(pr.withdrew.ack ? nextBtn(pr.id) : btn('primary', 'Acknowledge', 'p-wd-ack'), !pr.withdrew.ack && pr.withdrew.closed.length ? link('Undo closing', 'p-wd-undo') : '')}</section>${pr.rec && !pr.recDone ? `<div class="mt96">${recordBody(pr, true)}</div>` : sentEmail()}`;
+    else main = `<section>${endBand(pr)}${panelEnd(nextBtn(pr.id), st === 'cancelled' && cancelPassed(pr) ? link('The call did happen', 'p-did-happen') : '')}</section>${st === 'sent' || st === 'started' || st === 'closed' ? sentEmail() : ''}`;
+    const banners = pr.card ? '' : changedBanner(pr) + (st === 'withdrew' ? '' : withdrewBanner(pr, false));
     const reportFold = pr.card || seenInline ? '' : `<ul class="fold mt96">${foldItem('Report, as the practice saw it', 'ref', 'report', !!pr.refs.report, () => seenSection(pr, true))}</ul>`;
     const aside = pr.card ? '' : `<aside>${factsBlock(pr)}<ul class="fold">${foldItem('Request', 'ref', 'request', refOpen(pr, 'request'), () => requestFacts(pr))}${foldItem('History', 'ref', 'history', refOpen(pr, 'history'), () => historyBlock(pr))}</ul></aside>`;
-    return peterBand({ title: pr.name, back: backFrom(), lead: pageLead(pr), sub, primary: primaryFor(pr) })
-      + `<div class="wrap page">${tracker(pr)}<div class="split mt64"><div>${confirmLine(pr.confirm, 'p-undo')}${changed}${main}${reportFold}</div>${aside}</div></div>`;
+    return peterBand({ title: pr.name, back: backFrom(), lead: choiceLine(pr), sub })
+      + `<div class="wrap page">${tracker(pr)}<div class="split mt64"><div>${confirmLine(pr.confirm, 'p-undo')}${banners}${main}${reportFold}</div>${aside}</div></div>`;
   }
 
   /* ---------- Social posts (decision 27). Sending is simulated. ---------- */
@@ -1334,11 +1668,13 @@
   }
   function viewPosts() {
     const G = soc();
+    // The seeded Kellaway post exists only once Kellaway has signed up (decision 31).
+    const kk = S.T.pr.kellaway, PS = G.posts.filter((p) => p.id !== 'seed' || !!(kk && kk.level && !kk.withdrew));
     const groups = [
       ['Needs attention', []],
-      ['Waiting for practice OK', G.posts.filter((p) => p.status === 'waiting')],
-      ['Scheduled', G.posts.filter((p) => p.status === 'scheduled')],
-      ['Drafts', G.posts.filter((p) => p.status === 'draft')]
+      ['Waiting for practice OK', PS.filter((p) => p.status === 'waiting')],
+      ['Scheduled', PS.filter((p) => p.status === 'scheduled')],
+      ['Drafts', PS.filter((p) => p.status === 'draft')]
     ];
     const row = (p) => {
       const who = p.accounts === 'rh' ? 'Referral Health' : p.accounts === 'both' ? `${SOC_PRACTICE} and Referral Health` : SOC_PRACTICE;
@@ -1346,12 +1682,12 @@
       return `<div class="row"><p><strong>${esc(who)} · ${esc(p.template)}</strong></p><p>“${esc(p.line)}”</p><p class="muted">${esc(when)} · ${esc(p.holder || S.T.signedIn)}</p></div>`;
     };
     const body = groups.map(([name, rows]) => `<section class="section"><h2 class="h2">${esc(name)}</h2>${rows.length ? `<div class="list">${rows.map(row).join('')}</div>` : '<p class="empty">None</p>'}</section>`).join('');
-    const postedRows = G.posts.filter((p) => p.status === 'posted');
-    const closedRows = G.posts.filter((p) => p.status === 'closed');
+    const postedRows = PS.filter((p) => p.status === 'posted');
+    const closedRows = PS.filter((p) => p.status === 'closed');
     const posted = G.showPosted ? (postedRows.length ? `<div class="list">${postedRows.map(row).join('')}</div>` : '<p class="empty">None</p>') : '';
     const closed = G.showClosed ? (closedRows.length ? `<div class="list">${closedRows.map(row).join('')}</div>` : '<p class="empty">None</p>') : '';
     const note = G.note ? `<p class="status" role="status">${esc(G.note)}</p>` : '';
-    const ok = G.posts.some((p) => p.status === 'waiting') ? `<p class="mt16">${link('Open the practice OK page', 'soc-open-ok')}</p>` : '';
+    const ok = PS.some((p) => p.status === 'waiting') ? `<p class="mt16">${link('Open the practice OK page', 'soc-open-ok')}</p>` : '';
     return peterBand({ title: 'Posts', lead: 'Every post, for practices and for Referral Health.', primary: btn('primary', 'New post', 'soc-new', { onInk: true }) })
       + `<div class="wrap page">${note}${body}
       <p class="mt16">${link(G.showPosted ? 'Hide posted' : `Show posted (${postedRows.length})`, 'soc-fold', 'posted')}</p>${posted}
@@ -1370,7 +1706,7 @@
     if (step === 2) disabled = !d.template;
     if (step === 3) disabled = !socReady(d);
     if (step === 4) {
-      primary = d.accounts === 'rh' ? 'Approve and post' : 'Approve and send for OK';
+      primary = d.accounts === 'rh' ? 'Approve and post' : 'Send to the practice to OK';
       disabled = !socReady(d) || !!socBlocked(d) || !d.alt.trim();
     }
     const ask = step === 1 ? 'Whose accounts should this post use?' : step === 2 ? 'Which template?' : step === 3 ? 'Write the post.' : 'Check the image and the time.';
@@ -1415,7 +1751,7 @@
     const G = soc();
     if (G.done) return `<div class="ok-page"><h1 class="title">${esc(G.done.title)}</h1>${(G.done.lines || []).map((l) => `<p class="mt8">${esc(l)}</p>`).join('')}</div>`;
     const p = G.posts.find((x) => x.status === 'waiting');
-    if (!p || !p.copy) return `<div class="ok-page"><h1 class="title">Nothing is waiting for an OK.</h1><p class="mt16">${link('Back to Posts', 'go', 'posts')}</p></div>`;
+    if (!p || !p.copy) return `<div class="ok-page"><h1 class="title">Nothing is waiting for an OK.</h1></div>`;
     const owner = p.accounts === 'rh' ? 'Referral Health' : SOC_PRACTICE;
     const whenLine = p.whenMode === 'set' ? 'Thursday 26 November, 9:00 am' : 'As soon as you OK it';
     if (G.okMode === 'ask') {
@@ -1435,8 +1771,10 @@
      ===================================================================== */
   const STATES = [
     ['Practice side', [['P1 empty', 'p1-empty'], ['P1 files, a month short', 'p1-files'], ['P1 file with patient records', 'p1-patient'], ['P1 file cannot be read', 'p1-unreadable'], ['P1 typed in', 'p1-typed'], ['P1b Check', 'p1b'], ['P2 Building', 'p2'], ['P2 being checked by hand', 'p2-hand'],
-      ['R1 gone quiet', 'r1'], ['R1 nobody gone quiet', 'r1-nobody'], ['R1 partial, typed in', 'r1-typed'], ['R1 partial, month short', 'r1-missing'], ['C1 Pick referrer clinics', 'c1'], ['Who should contact these referrer clinics?', 'who'], ['Your practice will contact them', 'will-contact'], ['D1 First, a free call from Referral Health', 'd1'], ['D1 not sent', 'd1-notsent'], ['D1 change mode', 'd1-change'], ['D2 Call requested', 'd2'], ['N1 Not now', 'n1']]],
-    ['Referral Health side', [['W1 Home', 'w1'], ['W1 nothing waiting', 'w1-empty'], ['W2 Hand check, to do', 'w2'], ['W2 Hand check, released', 'w2-released'], ['W3 new request', 'w3'], ['W3 contact, after Message left', 'w3-message'], ['W3 booking', 'w3-booking'], ['W3 booked, prep', 'w3-prep'], ['W3 booked time has passed', 'w3-passed'], ['W3 call did not happen', 'w3-dnh'], ['W3 record, draft', 'w3-record'], ['W3 summary preview', 'w3-summary'], ['W3 summary sent', 'w3-sent'], ['W3 summary not sent', 'w3-failed'], ['W3 cancelled by the practice', 'w3-cancelled']]],
+      ['R1 gone quiet', 'r1'], ['R1 nobody gone quiet', 'r1-nobody'], ['R1 partial, typed in', 'r1-typed'], ['R1 partial, month short', 'r1-missing'], ['C1 Pick referrer clinics', 'c1'], ['Who should contact these referrer clinics?', 'who'], ['Your practice will contact them', 'will-contact'], ['D1 Setting up Referral Health to contact them', 'd1'], ['D1 not sent', 'd1-notsent'], ['D1 change mode', 'd1-change'], ['D2 Call requested', 'd2'], ['N1 Not now', 'n1'], ['N1 set-up cancelled', 'n1-cancelled']]],
+    ['Practice page at each team stage', [['Call booked', 'd2-booked'], ['Call did not go ahead, follow-up', 'd2-dnh'], ['Call did not go ahead, re-book', 'd2-rebook'], ['Call held', 'd2-held'], ['Summary sent', 'd2-summary'], ['Stop the set-up?', 'd2-stop-confirm'], ['Level chosen, starts by a date', 'd2-signed'], ['Level chosen, clinics not confirmed', 'd2-blocked'], ['Contacting started', 'd2-started'], ['Not now after the call', 'd2-teamnotnow'], ['Not now after a missed call', 'd2-noshow-notnow'], ['You stopped the set-up', 'd2-stopped']]],
+    ['Referral Health side', [['W1 Home', 'w1'], ['W1 nothing waiting', 'w1-empty'], ['W2 Hand check, to do', 'w2'], ['W2 Hand check, released', 'w2-released'], ['W3 new request', 'w3'], ['W3 contact, after Message left', 'w3-message'], ['W3 booking', 'w3-booking'], ['W3 booked, prep', 'w3-prep'], ['W3 booked time has passed', 'w3-passed'], ['W3 call did not happen', 'w3-dnh'], ['W3 record, draft', 'w3-record'], ['W3 summary preview', 'w3-summary'], ['W3 summary sent', 'w3-sent'], ['W3 summary not sent', 'w3-failed'], ['W3 cancelled by the practice', 'w3-cancelled'],
+      ['W3 changed by the practice', 'w3-changed'], ['W3 follow-up call due', 'w3-fu'], ['W3 follow-up decision', 'w3-fu-decision'], ['W3 tell the practice, signed up', 'w3-tell'], ['W3 tell the practice, no-show', 'w3-tell-noshow'], ['W3 step 3 job', 'w3-step3'], ['W3 step 3 blocked', 'w3-blocked'], ['W3 contacting started', 'w3-started'], ['W3 not now after the call', 'w3-teamnotnow'], ['W3 withdrew after the call', 'w3-withdrew'], ['W3 cancelled, the call did happen', 'w3-didhappen'], ['W1 Home with step 3 job', 'w1-step3'], ['W1 Home with a withdrawal', 'w1-withdrew']]],
     ['Posts', [['Posts list', 'posts'], ['New post', 'post'], ['Practice OK', 'post-ok']]]
   ];
   let protoNote = '';
@@ -1444,7 +1782,7 @@
     const skip = '<button type="button" class="skip" data-act="skip">Skip to main content</button>';
     const line = `<div class="proto-line" role="note"><div class="wrap"><span>${esc(W.banner)}</span>${protoNote ? `<span>${esc(protoNote)}</span>` : ''}</div></div>`;
     // Facilitator controls show only after #facilitator. Anyone opening a plain link or coming from the homepage never sees them.
-    if (S.mode || !S.fac) return skip + line;
+    if (S.mode || S.fac === false) return skip + line;
     const side = PETER_ROUTE(S.route) ? 'peter' : 'practice';
     const sel = (id, label, opts, val, act) => `<span class="inline" style="gap:8px"><label class="fl" for="${id}">${esc(label)}</label><select id="${id}" data-fac="${act}">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === val ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></span>`;
     return skip + line + `<div class="fac" role="region" aria-label="Facilitator controls"><div class="wrap"><span class="fl">Facilitator</span>
@@ -1530,7 +1868,26 @@
 
 
   /* ---------- Shared state helpers ---------- */
-  const active = () => P.request && !P.request.cancelled;
+  const active = () => !!(P.request && !P.request.cancelled && !teamEnded());
+  // What the practice page shows follows the team's recorded stage (decision 38). Read only: nothing is created here.
+  function teamK() { return P.request && S.T && S.T.pr ? S.T.pr.kellaway || null : null; }
+  function pStage() {
+    if (!P.request) return 'none';
+    if (P.request.stopped) return 'stopped';
+    const k = teamK(); if (!k || k.cancelled) return 'requested';
+    if (k.notNow || (k.closed && !k.job)) return k.held ? 'teamnotnow' : 'noshow-notnow';
+    if (k.levelAsked && !k.level) return 'levelask';
+    if (k.job && k.job.started) return 'started';
+    if (k.level && k.job) return k.job.blocked ? 'signed-blocked' : 'signed';
+    if (k.sum.sent) return 'summary';
+    if (k.held) return 'held';
+    if (k.followupDue) return 'dnh-follow';
+    if (k.dnhRebook) return 'dnh-rebook';
+    if (k.booking) return 'booked';
+    return 'requested';
+  }
+  function postCall() { return ['held', 'summary', 'levelask', 'signed', 'signed-blocked', 'started', 'teamnotnow'].includes(pStage()); }
+  function teamEnded() { const s = pStage(); return s === 'teamnotnow' || s === 'noshow-notnow'; }
   // Leaves a screen that is untrue while a call request is live, without adding a step to the browser's Back.
   function toReceived() { P.change = null; P.confirmCancel = false; P.ending = 'd2'; location.replace('#received'); return ''; }
   function resetReportState(kind) {
@@ -1568,11 +1925,31 @@
     });
   }
   const cardFor = (label, then) => ({ label, ms: parseDT(label), then });
+  // Booking uses a date and a time input; the record keeps the shown form ("Fri 20 Nov 2026", "2:30 pm").
+  const pad2 = (n) => String(n).padStart(2, '0');
+  function isoD(s) { s = String(s || '').trim(); if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; const ms = dayMs(s); if (!ms) return ''; const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
+  function hmT(s) { s = String(s || '').trim(); if (/^\d{2}:\d{2}$/.test(s)) return s; const m = s.match(/^(\d{1,2}):(\d{2}) ?([ap]m)$/i); if (!m) return ''; let h = +m[1] % 12; if (/p/i.test(m[3])) h += 12; return `${pad2(h)}:${m[2]}`; }
+  function showD(s) { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? `${fmtDay(new Date(+m[1], +m[2] - 1, +m[3]).getTime())} ${m[1]}` : String(s || '').trim(); }
+  function showT(s) { const m = String(s || '').match(/^(\d{2}):(\d{2})$/); return m ? fmtTime(new Date(2026, 0, 1, +m[1], +m[2]).getTime()) : String(s || '').trim(); }
+  // A level chosen at a follow-up: signed up, the step 3 job, then tell the practice.
+  function fuDecide(pr, tier, holder, date, at) {
+    // The record and the summary already sent stay as they were; the level lives on the practice.
+    pr.level = { tier, at };
+    pr.job = { holder, date, blocked: !pr.rec || pr.rec.status !== 'Confirmed with the practice', started: null };
+    pr.followupDue = null; pr.outcome = { type: 'Signed up', date: '' };
+    pr.tell = newTell(pr, pr.job.blocked ? 'signed-blocked' : 'signed');
+    logH(pr, at, `Level chosen: ${tier}`);
+  }
 
   const ACT = {
     /* chrome */
     skip() { const h = document.getElementById('main-h'); if (h) h.focus(); },
-    side(arg) { go(S.last[arg] || (arg === 'peter' ? 'home' : 'p1')); },
+    side(arg) {
+      // With a request, the practice side opens the practice's current page, not Add your numbers.
+      const early = ['p1', 'p1b', 'p2', 'p2-hand'];
+      if (arg !== 'peter' && P.request && (!S.last[arg] || early.includes(S.last[arg]))) { go(P.request.cancelled && !P.request.stopped ? 'not-now' : 'received'); return; }
+      go(S.last[arg] || (arg === 'peter' ? 'home' : 'p1'));
+    },
     reset() { S.confirmReset = true; schedule(); },
     'reset-cancel'() { S.confirmReset = false; schedule(); },
     'reset-go'() { const mode = S.mode, fac = S.fac; S = fresh(mode); S.fac = fac; sync(); S.flash = W.resetDone; try { localStorage.removeItem(KEY); } catch (e) { /* none */ } go(mode === 'team' ? 'home' : 'p1'); window.scrollTo(0, 0); schedule(); },
@@ -1653,7 +2030,7 @@
     'remove-file'(arg) { P.files = P.files.filter((f) => f !== arg); P.shortOK = false; if (!P.files.length) { P.problem = null; P.without = null; } schedule(); },
     'add-missing'() { if (!P.files.includes('g10')) P.files.push('g10'); P.problem = null; P.without = null; schedule(); },
     'choose-other'() { ACT['add-missing'](); },
-    'short-ok'() { P.shortOK = true; schedule(); },
+    'short-ok'() { P.shortOK = true; ACT.build(); },
     'build-without'() { P.without = P.problem; P.handOpen = false; schedule(); },
     'open-hand'() { P.handOpen = true; schedule(); setTimeout(() => { const el = document.getElementById('hand-email'); if (el) el.focus(); }, 0); },
     'close-hand'() { P.handOpen = false; schedule(); },
@@ -1711,16 +2088,20 @@
     'who-self'() { P.ending = 'self'; P.cancelledLine = false; P.change = null; go('will-contact'); },
     'who-ask'() { P.d1From = 'who'; P.change = null; P.d1.notSent = false; go('decision'); },
     'ask-later'() { P.d1From = 'will-contact'; P.change = null; P.d1.notSent = false; go('decision'); },
-    'change-pick'() { P.change = 'pick'; P.sendFail = false; P.pickReturn = P.ending ? endingRoute() : S.route; go('choose'); },
-    'change-pick-d1'() { P.change = 'pick'; P.sendFail = false; P.pickReturn = S.route === 'decision' ? 'decision' : 'who'; go('choose'); },
+    'change-pick'() { P.change = 'pick'; P.sendFail = false; P.pickEntryN = pickCount(); P.pickReturn = P.ending ? endingRoute() : S.route; go('choose'); },
+    'change-pick-d1'() { P.change = 'pick'; P.sendFail = false; P.pickEntryN = pickCount(); P.pickReturn = S.route === 'decision' ? 'decision' : 'who'; go('choose'); },
     'save-pick'() {
       const back = P.pickReturn || (P.ending ? endingRoute() : 'who');
       if (active()) {
         if (S.failNext) { S.failNext = false; P.sendFail = true; schedule(); return; }
-        const r = compute(P.ds); const before = pickSummary(r, P.request.picks).n, after = pickSummary(r, P.picks).n;
+        const r = compute(P.ds); const was = pickSummary(r, P.request.picks), is = pickSummary(r, P.picks);
         if (JSON.stringify(P.request.picks) !== JSON.stringify(P.picks)) {
+          // The banner names what changed: clinics added and removed, and people changed at clinics kept.
+          const pplOf = (picks, c) => c.people.filter((x) => picks[c.name] && picks[c.name].people[x.name] !== false).length;
+          const added = is.clinics.filter((c) => !was.clinics.includes(c)).map((c) => c.name), removed = was.clinics.filter((c) => !is.clinics.includes(c)).map((c) => c.name);
+          const people = is.clinics.filter((c) => was.clinics.includes(c) && c.people.length && pplOf(P.request.picks, c) !== pplOf(P.picks, c)).map((c) => `${c.name}, ${pplOf(P.picks, c)} of ${plural(c.people.length, 'person', 'people')}`);
           P.request.picks = clone(P.picks); P.updateLine = 'Referral Health has your update: your first pick.';
-          const k = kellaway(); if (k) { const at = stamp(null); k.changed = { at, items: [{ field: 'First pick', old: plural(before, 'clinic', 'clinics'), now: plural(after, 'clinic', 'clinics') }], ack: false }; logH(k, at, 'Changed: first pick', 'Practice'); }
+          const k = kellaway(); if (k) { const at = stamp(null); k.changed = { at, added, removed, people, items: [], ack: false }; logH(k, at, 'Changed: first pick', 'Practice'); }
         }
       }
       P.change = null; P.sendFail = false; P.pickReturn = null;
@@ -1739,7 +2120,29 @@
       P.request.cancelled = true; P.request.cancelledAt = k ? k.cancelled : K.cancelled; P.ending = 'n1'; P.cancelledLine = true; P.change = null; P.confirmCancel = false; P.updateLine = ''; go('not-now');
     },
     'ask-report'() { P.d1From = 'report'; P.change = null; P.d1.notSent = false; go('decision'); },
-    'request-again'() { P.change = null; P.d1.notSent = false; P.d1From = 'not-now'; go('decision'); },
+    'request-again'() { P.change = null; P.d1.notSent = false; P.d1From = S.route === 'received' ? 'received' : 'not-now'; go('decision'); },
+    /* Practice stops the set-up after the call (decision 38) */
+    'ask-level'() { P.levelAsk = true; P.levelFail = false; S.focusHeading = true; schedule(); },
+    'level-cancel'() { P.levelAsk = false; P.levelFail = false; S.focusHeading = true; schedule(); },
+    'level-send'() {
+      if (S.failNext) { S.failNext = false; P.levelFail = true; schedule(); return; }
+      const k = S.T.pr.kellaway; if (!k) return; const at = stamp(null);
+      // The team's not now is reopened as a follow-up owed: the next step is choosing a level (decision 44).
+      k.levelAsked = at; k.levelDue = fmtDT(nextBiz(parseDT(at))); k.notNow = null; k.closed = null; k.statusOverride = null; k.tell = null; k.followupDue = fmtDay(nextBiz(parseDT(at))); k.outcome = { type: 'Follow-up due', date: k.followupDue };
+      k.history.push([at, 'Practice', 'Practice asked to choose how much help it needs']);
+      k.changed = { at, added: [], removed: [], people: [], items: [{ field: 'Outcome', old: 'Not now', now: 'Now wants to choose how much help it needs' }], ack: false };
+      P.levelAsk = false; P.levelFail = false; S.focusHeading = true; schedule();
+    },
+    'ask-stop'() { adoptLatest(); P.confirmStop = true; P.stopFail = false; schedule(); setTimeout(() => { const el = app.querySelector('[data-act="keep-setup"]'); if (el) el.focus(); }, 0); },
+    'keep-setup'() { P.confirmStop = false; P.stopFail = false; schedule(); },
+    'stop-setup'() {
+      if (S.failNext) { S.failNext = false; P.stopFail = true; schedule(); return; }
+      adoptLatest();
+      // Stopping changes only the live record's status: open jobs close, every real stage and date stays.
+      P.request.stopped = true; P.request.cancelled = true; P.request.stoppedAt = stamp(null); P.confirmStop = false; P.stopFail = false; P.updateLine = '';
+      const k = S.T.pr.kellaway; if (k && !k.withdrew) doWithdraw(k, P.request.stoppedAt);
+      S.focusHeading = true; schedule();
+    },
     /* Home */
     pf(arg) { S.T.pf = arg; schedule(); },
     pclosed() { S.T.pclosed = !S.T.pclosed; schedule(); },
@@ -1756,37 +2159,59 @@
     'p-undo'() { const pr = curPr(); const u = pr.confirm && pr.confirm.undo; if (!u) return; S.T.pr[pr.id] = Object.assign(u.pr, { confirm: null, card: null }); S.clockMs = u.clock; schedule(); },
     'p-claim'() { const pr = curPr(); actOn(pr, () => `Claimed, ${fmtTime(parseDT(pr.claimed.at))}. You hold this practice.`, () => { const at = stamp(pr.isK ? K.times.claim : null); pr.holder = S.T.signedIn; pr.claimed = { who: S.T.signedIn, at }; logH(pr, at, 'Claimed'); }); schedule(); },
     'p-out'(arg) { const pr = curPr(); pr.log.out = arg; schedule(); },
+    'p-next'(arg) { const pr = curPr(); pr.log.next = arg; schedule(); },
+    'p-fu-dec'(arg) { const pr = curPr(); if (!pr.fu) pr.fu = freshFu(pr); pr.fu.dec = arg; schedule(); },
+    'p-fu-tier'(arg) { curPr().fu.tier = arg; schedule(); },
     'p-log'() {
-      const pr = curPr(), l = pr.log; if (!l.out) { l.err = { out: true }; schedule(); return; }
-      const out = l.out, ch = l.ch.toLowerCase(), wasFollow = stage(pr) === 'followup';
+      const pr = curPr(), l = pr.log, st0 = stage(pr), fuHeld = st0 === 'followup' && pr.held;
+      if (!l.out) { l.err = { out: true }; schedule(); return; }
+      const f = pr.fu;
+      if (fuHeld && l.out === 'Reached') {
+        const e = { dec: !f.dec, tier: f.dec === 'Level chosen' && !f.tier, holder: f.dec === 'Level chosen' && !f.holder.trim(), date: f.dec === 'Level chosen' && !f.date.trim(), again: f.dec === 'Follow up again' && !f.again.trim(), againHolder: f.dec === 'Follow up again' && !f.againHolder.trim(), reason: f.dec === 'Not now' && !f.reason.trim() };
+        if (Object.values(e).some(Boolean)) { f.err = e; schedule(); return; }
+      }
+      const out = l.out, ch = l.ch.toLowerCase(), there = out === 'Reached' && !fuHeld && l.next === 'Had the call there and then';
       let text = '';
       actOn(pr, () => text, () => {
-        const at = stamp(pr.isK ? (pr.attempts.length === 0 ? K.times.attempt1 : out === 'Reached' ? K.times.reached : null) : null);
+        const at = stamp(pr.isK && st0 === 'contact' ? (pr.attempts.length === 0 ? K.times.attempt1 : out === 'Reached' ? K.times.reached : null) : null);
         const t = fmtTime(parseDT(at));
         pr.attempts.push([at, out, ch, S.T.signedIn]); logH(pr, at, `Contact attempt: ${out.toLowerCase()} (${ch})${l.note.trim() ? ' · ' + l.note.trim() : ''}`);
-        if (wasFollow) { pr.followupDue = null; pr.statusOverride = null; text = `${out}, ${t}.`; }
-        else if (out === 'Reached') { pr.reached = { at, channel: ch }; pr.nextAttempt = null; text = `Reached, ${t}. First contact is done.`; }
+        if (st0 === 'followup' && out === 'Message left') { pr.followupDue = fmtDay(nextBiz(parseDT(at))); text = `Message left. Next attempt due ${pr.followupDue}.`; }
+        else if (st0 === 'followup' && out === 'No answer') { const d0 = dayMs(pr.followupDue), td = dayMs(fmtDay(now())); text = `No answer. Follow-up call still due ${d0 && d0 > td ? noYear(pr.followupDue) : fmtDay(now())}.`; }
+        else if (fuHeld) {
+          if (f.dec === 'Level chosen') { fuDecide(pr, f.tier, f.holder.trim(), f.date.trim(), at); text = 'Saved.'; }
+          else if (f.dec === 'Follow up again') { pr.followupDue = noYear(f.again.trim()); if (pr.rec) pr.rec.nextHolder = f.againHolder.trim(); logH(pr, at, `Follow-up call set for ${noYear(f.again.trim())}`); text = 'Saved.'; }
+          else { pr.followupDue = null; pr.closed = 'Not now'; pr.statusOverride = 'Not now'; pr.notNow = { at, reason: f.reason.trim() }; pr.tell = newTell(pr, 'notnow-follow'); logH(pr, at, 'Outcome: not now'); text = 'Saved.'; }
+          pr.fu = null;
+        } else if (out === 'Reached') {
+          if (st0 === 'followup') { pr.followupDue = null; pr.statusOverride = null; }
+          pr.reached = { at, channel: ch }; pr.nextAttempt = null;
+          if (there) { pr.bookingSkipped = true; pr.booking = null; pr.editBooking = false; pr.held = at.split(',')[0]; pr.rec = newRecFor(pr); logH(pr, at, 'Call marked as held'); text = `Reached, ${t}. Call marked as held today. No booking needed.`; }
+          else text = st0 === 'followup' ? `Reached, ${t}.` : `Reached, ${t}. First contact is done.`;
+        }
         else if (out === 'Message left') { pr.nextAttempt = fmtDT(nextBiz(parseDT(at))); text = `Message left, ${t}. The one-business-day promise is met. Next attempt due ${pr.nextAttempt}.`; if (pr.isK && pr.attempts.length === 1) pr.card = cardFor(K.times.afterMessage); }
         else { const due = prDue(pr); text = `No answer, ${t}. First contact is still due ${due ? fmtDT(due) : ''}.`; }
-        pr.log = { out: '', ch: 'Phone', note: '', err: {} };
+        pr.log = { out: '', ch: l.ch, next: 'Book the call', note: '', err: {} };
       });
       schedule();
     },
     'p-skip'() { const pr = curPr(); actOn(pr, 'Call marked as held today. No booking needed.', () => { const at = stamp(null); if (!pr.reached) pr.reached = { at, channel: pr.log.ch.toLowerCase() }; pr.bookingSkipped = true; pr.booking = null; pr.editBooking = false; pr.held = at.split(',')[0]; pr.nextAttempt = null; pr.rec = newRecFor(pr); logH(pr, at, 'Call marked as held'); }); schedule(); },
     'p-another'() { const pr = curPr(); actOn(pr, '', () => { pr.reachedPrev = pr.reached; pr.reached = null; }); schedule(); },
+    'b-att'(arg) { const b = curPr().book; b.sel = b.sel || []; b.sel = b.sel.includes(arg) ? b.sel.filter((v) => v !== arg) : b.sel.concat([arg]); schedule(); },
+    'b-else'() { const b = curPr().book; b.else = !b.else; schedule(); setTimeout(() => { const el = document.getElementById('b-att-other'); if (el) el.focus(); }, 0); },
     'p-book'() {
       const pr = curPr(), b = pr.book;
       if (!b.date.trim() || !b.time.trim()) { b.err = { date: !b.date.trim(), time: !b.time.trim() }; schedule(); return; }
       const wasEdit = pr.editBooking;
       actOn(pr, () => `Booked for ${noYear(pr.booking.date)}, ${pr.booking.time}, by ${String(pr.booking.channel).toLowerCase()}.`, () => {
         const at = stamp(pr.isK && !wasEdit ? K.times.book : null);
-        pr.booking = { date: b.date.trim(), time: b.time.trim(), channel: b.channel, attends: b.attends.trim() || 'Not given' }; pr.editBooking = false; pr.bookingSkipped = false;
+        pr.booking = { date: showD(b.date), time: showT(b.time), channel: b.channel, attends: bookAttends(b) || 'Not given' }; pr.editBooking = false; pr.bookingSkipped = false; pr.dnhRebook = null;
         logH(pr, at, `Call booked: ${noYear(pr.booking.date)}, ${pr.booking.time}`);
         if (pr.isK && !wasEdit && now() < parseDT(K.times.beforeCall)) pr.card = cardFor(K.times.beforeCall);
       });
       schedule();
     },
-    'p-rebook'() { const pr = curPr(); pr.editBooking = true; pr.book = Object.assign({ err: {} }, pr.booking); schedule(); },
+    'p-rebook'() { const pr = curPr(); pr.editBooking = true; pr.book = Object.assign({ err: {}, sel: splitNames(pr.booking.attends), else: false, other: '' }, pr.booking); schedule(); },
     'p-held'() {
       const pr = curPr();
       if (pr.isK && now() < parseDT(K.times.afterCall)) { pr.confirm = null; pr.card = cardFor(K.times.afterCall, 'held'); schedule(); return; }
@@ -1794,7 +2219,7 @@
     },
     'p-card'() { const pr = curPr(); const c = pr.card; pr.card = null; S.clockMs = Math.max(now(), c.ms); if (c.then === 'held') doHeld(pr, fmtDT(S.clockMs)); schedule(); },
     'p-dnh'() { const pr = curPr(); pr.dnh = { open: true, what: '', next: '', note: '', date: '', reason: '', err: {} }; schedule(); setTimeout(() => { const el = app.querySelector('[data-act="p-dnh-what"]'); if (el) el.focus(); }, 0); },
-    'p-dnh-close'() { const pr = curPr(); pr.dnh.open = false; schedule(); setTimeout(() => { const el = app.querySelector('.band-act .btn'); if (el) el.focus(); }, 0); },
+    'p-dnh-close'() { const pr = curPr(); pr.dnh.open = false; schedule(); setTimeout(() => { const el = app.querySelector('.form-end .btn'); if (el) el.focus(); }, 0); },
     'p-dnh-what'(arg) { curPr().dnh.what = arg; schedule(); },
     'p-dnh-next'(arg) { curPr().dnh.next = arg; schedule(); },
     'p-dnh-save'() {
@@ -1805,13 +2230,45 @@
       let text = '';
       actOn(pr, () => text, () => {
         const at = stamp(null); logH(pr, at, `Call did not happen: ${w}`);
-        if (d.next === 'Re-book') { pr.booking = null; pr.book = Object.assign({ err: {} }, pr.book, { date: '', time: '' }); text = `Logged: ${w}. Back at Contacted. Next step: re-book.`; }
-        else if (d.next === 'Follow up on a date') { pr.booking = null; pr.followupDue = d.date.trim(); pr.dnhFollow = true; pr.statusOverride = `Follow-up due ${noYear(d.date.trim()).replace(/^\w+ /, '')}`; text = `Logged: ${w}. Follow-up due ${noYear(d.date.trim())}, with ${pr.holder}.`; }
-        else { pr.closed = 'Not now'; pr.statusOverride = 'Not now'; pr.closedBand = `Logged: ${w}. Outcome: not now. Nothing more is owed here.`; text = pr.closedBand; }
+        const callDay = longDay(pr.booking.date);
+        pr.dnhCall = noYear(pr.booking.date); pr.dnhWhat = d.what;
+        if (d.next === 'Re-book') { pr.booking = null; pr.dnhRebook = { at }; pr.book = Object.assign({ err: {} }, pr.book, { date: '', time: '' }); text = `Logged: ${w}. Back at Contacted. Next step: re-book.`; }
+        // Follow-up and not now end with telling the practice. The ending band shows once; the confirmation keeps only the save.
+        else if (d.next === 'Follow up on a date') { pr.booking = null; pr.followupDue = noYear(d.date.trim()); pr.tell = newTell(pr, 'noshow-follow', { callDay, date: d.date.trim(), what: d.what }); text = 'Saved.'; }
+        else { pr.booking = null; pr.closed = 'Not now'; pr.statusOverride = 'Not now'; pr.notNow = { at, reason: d.reason.trim() }; pr.tell = newTell(pr, 'noshow-notnow', { callDay, what: d.what }); text = 'Saved.'; }
         pr.dnh = { open: false, what: '', next: '', note: '', date: '', reason: '', err: {} };
       });
       schedule();
     },
+    /* Tell the practice */
+    'p-tell-other'() { const t = curPr().tell; t.other = true; schedule(); },
+    'p-tell-how'(arg) { const t = curPr().tell; t.how = arg; t.howErr = false; schedule(); },
+    'p-tell-to'() { const el = document.getElementById('tl-to'); if (el) { el.focus(); el.select(); } },
+    'p-tell-save'() {
+      const pr = curPr(), t = pr.tell; if (!t.how) { t.howErr = true; schedule(); return; }
+      actOn(pr, 'Saved.', () => { const at = stamp(null); pr.told = { what: t.how, at, how: t.how.toLowerCase() }; logH(pr, at, `Practice told: ${t.how.toLowerCase()}${t.note.trim() ? ' · ' + t.note.trim() : ''}`); pr.tell = null; });
+      schedule();
+    },
+    'p-tell-send'() {
+      const pr = curPr(), t = pr.tell; if (!t || t.sending) return;
+      const parts = t.to.split(',').map((v) => v.trim()).filter(Boolean);
+      if (!parts.length || !parts.every((v) => isEmail(v) || isPhone(v))) { t.toErr = 'To: check this address'; schedule(); return; }
+      t.toErr = ''; t.sending = true; schedule();
+      setTimeout(() => {
+        t.sending = false;
+        if (S.failNext) { S.failNext = false; t.failed = true; schedule(); return; }
+        actOn(pr, 'Saved.', () => { const at = stamp(null); pr.told = { what: 'Message', at, how: parts.every(isEmail) ? 'email' : 'phone' }; logH(pr, at, `Practice told: message sent to ${t.to}`); pr.tell = null; });
+        schedule();
+      }, 900);
+    },
+    /* Step 3 */
+    'p-job-edit'() { const j = curPr().job; j.edit = !j.edit; schedule(); },
+    'p-job-confirm'() { const j = curPr().job; j.confirmOpen = !j.confirmOpen; schedule(); setTimeout(() => { const el = document.querySelector('#r-status [role="radio"]'); if (el && j.confirmOpen) el.focus(); }, 0); },
+    'p-job-start'() { const pr = curPr(); if (pr.job.blocked) return; actOn(pr, 'Saved.', () => { const at = stamp(null); pr.job.started = { at, who: S.T.signedIn }; pr.job.edit = false; logH(pr, at, 'Contacting started'); }); schedule(); },
+    /* Withdrew */
+    'p-wd-ack'() { const pr = curPr(); actOn(pr, '', () => { pr.withdrew.ack = true; }); schedule(); },
+    'p-wd-undo'() { const pr = curPr(), w = pr.withdrew; actOn(pr, 'Saved.', () => { w.closed.forEach((c) => { if (c.key === 'fu') pr.followupDue = c.due; if (c.key === 'job') pr.job = c.saved; }); w.closed = []; logH(pr, stamp(null), 'Closing undone'); }); schedule(); },
+    'p-did-happen'() { const pr = curPr(); actOn(pr, 'Call marked as held. The record is open below.', () => { const at = stamp(null); pr.held = noYear(pr.booking.date); pr.rec = newRecFor(pr); pr.withdrew = { at: pr.cancelled, closed: [], ack: false }; pr.cancelled = null; logH(pr, at, 'Call marked as held'); }); schedule(); },
     'p-area'(arg) { const pr = curPr(); if (pr.area === arg) return; actOn(pr, `Area saved: ${AREA[arg]}.`, () => { const at = stamp(pr.isK ? K.times.area : null); pr.area = arg; logH(pr, at, `Area set: ${AREA[arg]}`); }); schedule(); },
     'p-ack'() { const pr = curPr(); actOn(pr, 'Change acknowledged.', () => { pr.changed.ack = true; }); schedule(); },
     ref(arg) { const pr = curPr(); pr.refs[arg] = !refOpen(pr, arg); schedule(); },
@@ -1825,15 +2282,25 @@
     'r-override'() { curPr().rec.override = true; schedule(); },
     'r-said'() { const x = curPr().rec; x.said = !x.said; schedule(); },
     'r-short'(arg) { const pr = curPr(), x = pr.rec, c = prReport(pr).byName[arg]; const on = !(x.short[arg] && x.short[arg].on); x.short[arg] = { on, people: {} }; (c ? c.people : []).forEach((p) => { x.short[arg].people[p.name] = on; }); schedule(); },
-    'r-status'(arg) { curPr().rec.status = arg; schedule(); },
-    'r-plans'(arg) { const x = curPr().rec; let p = (x.plans || '').split(' and ').filter(Boolean); if (arg === 'Neither') p = p.includes('Neither') ? [] : ['Neither']; else { p = p.filter((v) => v !== 'Neither'); p = p.includes(arg) ? p.filter((v) => v !== arg) : ['Tier A', 'Tier B', 'Tier C'].filter((v) => v === arg || p.includes(v)); } x.plans = p.join(' and '); schedule(); },
+    'r-status'(arg) {
+      const pr = curPr(); pr.rec.status = arg;
+      // Confirming the shortlist unblocks the step 3 job (decision 7).
+      if (pr.job && !pr.job.started) { pr.job.blocked = arg !== 'Confirmed with the practice'; if (!pr.job.blocked) { pr.job.confirmOpen = false; logH(pr, stamp(null), 'Shortlist confirmed'); } }
+      if (pr.tell && /^signed/.test(pr.tell.kind)) pr.tell.kind = pr.job && pr.job.blocked ? 'signed-blocked' : 'signed';
+      schedule();
+    },
+    'r-talked'(arg) { const x = curPr().rec; x.talked = (x.talked || []).includes(arg) ? x.talked.filter((v) => v !== arg) : TIERS.filter((t) => t === arg || (x.talked || []).includes(t)); schedule(); },
+    'r-needs'(arg) { const x = curPr().rec; x.needs = (x.needs || []).includes(arg) ? x.needs.filter((v) => v !== arg) : NEEDS.filter((t) => t === arg || (x.needs || []).includes(t)); schedule(); },
+    'r-fp-tick'(arg) { const x = curPr().rec; x.fpSel = (x.fpSel || []).includes(arg) ? x.fpSel.filter((v) => v !== arg) : (x.fpSel || []).concat([arg]); schedule(); },
+    'r-fp-else'() { const x = curPr().rec; x.fpElse = !x.fpElse; schedule(); setTimeout(() => { const el = document.getElementById('r-fp-other'); if (el) el.focus(); }, 0); },
     'r-outcome'(arg) { curPr().rec.outcome = arg; schedule(); },
     'p-complete'() {
       const pr = curPr(), items = recItems(pr);
       if (items.length) { pr.rec.showErr = true; pr.rec.open = items[0][0]; pr.rec.opened = Object.assign({}, pr.rec.opened, { [items[0][0]]: true }); render(); const el = document.getElementById(items[0][1]) || document.getElementById('sec-' + items[0][0]); if (el) { el.scrollIntoView({ block: 'center' }); el.focus && el.focus({ preventScroll: true }); } return; }
-      actOn(pr, () => `Record completed, ${fmtTime(parseDT(pr.recDone.at))}. The summary is ready to send.`, () => {
+      actOn(pr, () => (pr.withdrew ? 'Saved.' : `Record completed, ${fmtTime(parseDT(pr.recDone.at))}. The summary is ready to send.`), () => {
         const at = stamp(pr.isK ? K.times.recordDone : null);
         pr.recDone = { who: pr.holder || S.T.signedIn, at }; pr.rec.showErr = false; logH(pr, at, 'Record completed');
+        if (!pr.sum.opening) pr.sum.opening = openingFor(pr);
         if (!pr.sum.to) pr.sum.to = pr.isK && P.request && isEmail(P.request.fields.contact) ? P.request.fields.contact : pr.isK ? E.to : '';
       });
       schedule();
@@ -1846,7 +2313,13 @@
       setTimeout(() => {
         sm.sending = false;
         if (S.failNext) { S.failNext = false; sm.failed = true; schedule(); return; }
-        actOn(pr, '', () => { const at = stamp(pr.isK ? K.times.summarySent : null); sm.failed = false; sm.sent = { at, to: sm.to }; logH(pr, at, 'Summary sent to ' + sm.to); const x = pr.rec; pr.outcome = { type: x.outcome, date: x.nextDate }; if (x.outcome === 'Not now') pr.statusOverride = 'Not now'; });
+        actOn(pr, '', () => {
+          const at = stamp(pr.isK ? K.times.summarySent : null); sm.failed = false; sm.sent = { at, to: sm.to }; logH(pr, at, 'Summary sent to ' + sm.to);
+          const x = pr.rec; pr.told = { what: 'Summary email', at };
+          // The level chosen sets the outcome: a tier signs them up and opens the step 3 job (decision 37).
+          if (x.outcome === 'Not now') { pr.closed = 'Not now'; pr.statusOverride = 'Not now'; pr.notNow = { at, reason: x.reason.trim() }; pr.outcome = { type: 'Not now', date: '' }; }
+          else { pr.followupDue = noYear(x.nextDate.trim()); pr.outcome = { type: 'Follow-up due', date: x.nextDate }; }
+        });
         pr.confirm = null; S.T.homeLine = `Summary sent to ${pr.name}.`; S.T.homeLineShown = 0;
         schedule();
       }, 900);
@@ -1906,7 +2379,7 @@
         d.notSent = false; d.fails = 0;
         P.request = { fields, ds: clone(P.ds), picks: clone(P.picks), value: estValue() }; delete S.T.pr.kellaway;
         S.clockMs = Math.max(now(), parseDT(K.received));
-        P.ending = 'd2'; P.updateLine = ''; P.cancelledLine = false; P.d1From = null; go('received');
+        P.ending = 'd2'; P.updateLine = ''; P.cancelledLine = false; P.d1From = null; history.replaceState(null, '', '#report'); go('received');
       }, 900);
     }
   };
@@ -1922,24 +2395,54 @@
     if (st === 'new') { k.isNew = true; return k; }
     k.holder = 'Peter'; k.claimed = { who: 'Peter', at: at(T_.claim) }; logH(k, T_.claim, 'Claimed', 'Peter');
     k.attempts.push([at(T_.attempt1), 'Message left', 'phone', 'Peter']); logH(k, T_.attempt1, 'Contact attempt: message left (phone)', 'Peter'); k.nextAttempt = fmtDT(nextBiz(parseDT(T_.attempt1)));
-    if (st === 'message') { at(T_.afterMessage); k.confirm = { text: `Message left, 9:45 am. The one-business-day promise is met. Next attempt due ${k.nextAttempt}.`, undo: null }; return k; }
+    if (st === 'message') { k.confirm = { text: `Message left, 9:45 am. The one-business-day promise is met. Next attempt due ${k.nextAttempt}.`, undo: null }; return k; }
     k.attempts.push([at(T_.reached), 'Reached', 'phone', 'Peter']); logH(k, T_.reached, 'Contact attempt: reached (phone)', 'Peter'); k.reached = { at: T_.reached, channel: 'phone' }; k.nextAttempt = null;
     if (st === 'booking') return k;
-    k.booking = Object.assign({}, K.booking); logH(k, at(T_.book), 'Call booked: Fri 20 Nov, 2:30 pm', 'Peter');
+    k.booking = Object.assign({}, K.booking, { attends: reqNames(k).join(', ') }); logH(k, at(T_.book), 'Call booked: Fri 20 Nov, 2:30 pm', 'Peter');
     k.area = 'No clash'; logH(k, at(T_.area), `Area set: ${AREA['No clash']}`, 'Peter');
-    if (st === 'prep') { at(T_.beforeCall); return k; }
+    if (st === 'prep' || st === 'changed') { at(T_.beforeCall); if (st === 'changed') { const was = clone(P.request.picks); P.picks['Ferncliff Family Practice'] = { on: true, people: { 'Dr Asha Venkat': true } }; P.picks['Bellbird Optical'].people['Ruby Sato'] = false; P.request.picks = clone(P.picks); k.changed = { at: at('Fri 20 Nov, 9:10 am'), added: ['Ferncliff Family Practice'], removed: [], people: ['Bellbird Optical, 2 of 3 people'], items: [], ack: false }; logH(k, k.changed.at, 'Changed: first pick', 'Practice'); void was; } return k; }
     at(T_.afterCall);
     if (st === 'passed') return k;
     if (st === 'dnh') { k.dnh.open = true; return k; }
+    if (st === 'didhappen') { const c = at('Fri 20 Nov, 3:40 pm'); P.request.cancelled = true; P.request.cancelledAt = c; P.ending = 'n1'; P.cancelledLine = true; kellaway(); return k; }
+    if (/^dnh-|^tell-noshow/.test(st)) {
+      const callDay = longDay(k.booking.date); k.dnhCall = noYear(k.booking.date); k.dnhWhat = 'No-show'; logH(k, T_.afterCall, 'Call did not happen: no-show', 'Peter'); k.booking = null;
+      if (st === 'dnh-rebook') { k.dnhRebook = { at: T_.afterCall }; return k; }
+      if (st === 'dnh-notnow') { k.closed = 'Not now'; k.statusOverride = 'Not now'; k.notNow = { at: T_.afterCall, reason: 'No reply after the missed call' }; k.told = { what: 'Message', at: at('Fri 20 Nov, 3:25 pm'), how: 'email' }; return k; }
+      k.followupDue = 'Wed 25 Nov'; k.tell = newTell(k, 'noshow-follow', { callDay, date: 'Wed 25 Nov' });
+      if (st === 'tell-noshow') return k;
+      k.tell = null; k.told = { what: 'Message', at: at('Fri 20 Nov, 3:25 pm'), how: 'email' }; return k;
+    }
     k.held = 'Fri 20 Nov'; logH(k, T_.held, 'Call marked as held', 'Peter');
-    k.rec = sampleRec(k, st === 'record' ? 'draft' : 'all');
+    k.rec = sampleRec(k, st === 'record' ? 'draft' : 'all'); k.sum.opening = openingFor(k);
     if (st === 'record') return k;
+    if (st === 'teamnotnow') { Object.assign(k.rec, { level: 'Not yet', talked: [], outcome: 'Not now', reason: 'Wants to wait until the new year', nextStep: '', nextHolder: '', nextDate: '' }); }
     k.recDone = { who: 'Peter', at: at(T_.recordDone) }; logH(k, T_.recordDone, 'Record completed', 'Peter'); k.sum.to = E.to;
     if (st === 'summary') return k;
     if (st === 'failed') { k.sum.failed = true; return k; }
-    k.sum.sent = { at: at(T_.summarySent), to: E.to }; logH(k, T_.summarySent, 'Summary sent to ' + E.to, 'Peter'); k.outcome = { type: 'Follow-up due', date: K.record.nextDate };
+    k.sum.sent = { at: at(T_.summarySent), to: E.to }; logH(k, T_.summarySent, 'Summary sent to ' + E.to, 'Peter'); k.told = { what: 'Summary email', at: T_.summarySent };
+    if (st === 'teamnotnow') { k.closed = 'Not now'; k.statusOverride = 'Not now'; k.notNow = { at: T_.summarySent, reason: k.rec.reason }; k.outcome = { type: 'Not now', date: '' }; return k; }
+    k.outcome = { type: 'Follow-up due', date: K.record.nextDate }; k.followupDue = noYear(K.record.nextDate);
+    if (st === 'sent') return k;
+    if (st === 'withdrew') { const w = at('Mon 23 Nov, 11:20 am'); P.request.stopped = true; P.request.cancelled = true; P.request.stoppedAt = w; kellaway(); return k; }
+    // The follow-up call is due (Wed 25 Nov).
+    at('Wed 25 Nov, 9:00 am');
+    if (st === 'followup') return k;
+    k.log.out = 'Reached'; k.fu = freshFu(k); k.fu.dec = 'Level chosen'; k.fu.tier = 'Tier C';
+    if (st === 'fudecision') return k;
+    if (st === 'blocked') k.rec.status = 'Not yet confirmed';
+    const d = at('Wed 25 Nov, 9:30 am'); k.attempts.push([d, 'Reached', 'phone', 'Peter']); logH(k, d, 'Contact attempt: reached (phone)', 'Peter');
+    fuDecide(k, 'Tier C', 'Peter', 'Thu 26 Nov', d); k.log = { out: '', ch: 'Phone', next: 'Book the call', note: '', err: {} }; k.fu = null;
+    if (st === 'tell' || st === 'blocked-tell') return k;
+    const tAt = at('Wed 25 Nov, 9:40 am'); k.told = { what: 'Message', at: tAt, how: 'email' }; logH(k, tAt, `Practice told: message sent to ${k.tell.to}`, 'Peter'); k.tell = null;
+    if (st === 'step3' || st === 'blocked') return k;
+    const sAt = at('Thu 26 Nov, 10:00 am'); k.job.started = { at: sAt, who: 'Peter' }; logH(k, sAt, 'Contacting started', 'Peter');
+    if (st === 'started') return k;
+    if (st === 'stopsigned') { const w = at('Fri 27 Nov, 10:00 am'); P.request.stopped = true; P.request.cancelled = true; P.request.stoppedAt = w; kellaway(); }
     return k;
   }
+  // The practice page at a team stage: set the team side, then open the practice's own page.
+  const kPage = (st) => () => { kTo(st); P.ending = P.request && P.request.cancelled && !P.request.stopped ? 'n1' : 'd2'; P.change = null; go(P.ending === 'n1' ? 'not-now' : 'received'); };
   const PRESET = {
     'p1-empty'() { setCase(P.pcase === 'typed' ? 'clean' : P.pcase); go('p1'); },
     'p1-files'() { setCase('missing'); P.files = CASE_FILES.missing.slice(); go('p1'); },
@@ -1978,6 +2481,23 @@
     'w3-summary'() { kTo('summary'); go('practice-kellaway'); },
     'w3-sent'() { kTo('sent'); go('practice-kellaway'); },
     'w3-failed'() { kTo('failed'); go('practice-kellaway'); },
+    'w3-changed'() { kTo('changed'); go('practice-kellaway'); },
+    'w3-fu'() { kTo('followup'); go('practice-kellaway'); },
+    'w3-fu-decision'() { kTo('fudecision'); go('practice-kellaway'); },
+    'w3-tell'() { kTo('tell'); go('practice-kellaway'); },
+    'w3-tell-noshow'() { kTo('tell-noshow'); go('practice-kellaway'); },
+    'w3-step3'() { kTo('step3'); go('practice-kellaway'); },
+    'w3-blocked'() { kTo('blocked'); go('practice-kellaway'); },
+    'w3-started'() { kTo('started'); go('practice-kellaway'); },
+    'w3-teamnotnow'() { kTo('teamnotnow'); go('practice-kellaway'); },
+    'w3-withdrew'() { kTo('withdrew'); go('practice-kellaway'); },
+    'w3-didhappen'() { kTo('didhappen'); go('practice-kellaway'); },
+    'w1-step3'() { kTo('step3'); go('home'); },
+    'w1-withdrew'() { kTo('withdrew'); go('home'); },
+    'd2-booked': kPage('prep'), 'd2-dnh': kPage('dnh-follow'), 'd2-rebook': kPage('dnh-rebook'), 'd2-held': kPage('record'), 'd2-summary': kPage('sent'), 'd2-signed': kPage('step3'), 'd2-blocked': kPage('blocked'),
+    'd2-started': kPage('started'), 'd2-teamnotnow': kPage('teamnotnow'), 'd2-noshow-notnow': kPage('dnh-notnow'), 'd2-stopped': kPage('withdrew'),
+    'd2-stop-confirm'() { kPage('sent')(); P.confirmStop = true; },
+    'n1-cancelled'() { reportPreset('clean'); ensureRequest(); P.request.cancelled = true; P.request.cancelledAt = K.cancelled; P.ending = 'n1'; P.cancelledLine = true; go('not-now'); },
     'w3-cancelled'() { const t = S.T.pr.tidewater; t.cancelled = D.peter.practices.find((p) => p.id === 'tidewater').cancelled; t.touched = true; t.history.push([t.cancelled, 'Practice', 'Call request cancelled by the practice']); go('practice-tidewater'); }
   };
 
@@ -2083,6 +2603,7 @@
     const act = el.dataset.act; if (!ACT[act]) return;
     e.preventDefault(); e.stopPropagation();
     if (el.getAttribute('aria-disabled') === 'true') return;
+    if (act !== 'preset') adoptLatest();
     // One notice at a time: any other action (or a time jump) clears the last one, so an Undo never reverses a later state.
     if (!['p-undo', 'undo-row', 'hand-undo', 'skip'].includes(act) && S.T) { Object.values(S.T.pr).forEach((x) => { if (x) x.confirm = null; }); S.T.rowConfirm = null; if (S.T.hand) S.T.hand.confirm = null; }
     if (/^r-/.test(act) && PETER_ROUTE(S.route)) { const pr = curPr(); if (pr && pr.rec) pr.rec.editor = S.T.signedIn; }
@@ -2095,6 +2616,8 @@
   if (P.who == null) P.who = '';
   if (P.pickReturn === undefined) P.pickReturn = null;
   if (P.d1From === undefined) P.d1From = null;
+  // The plain test link (no #) always shows the control strip. Participant links (#from-home, #test-practice, #test-team) hide it.
+  if (!location.hash.replace('#', '')) { S.mode = ''; S.fac = true; }
   if (!modeRoute()) {
     const initial = routeFromHash();
     if (initial) S.route = initial;

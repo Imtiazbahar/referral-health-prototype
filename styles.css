@@ -593,3 +593,41 @@ select.input {
   .states { position: static; }
   .states-panel { left: 16px; right: 16px; width: auto; top: 100%; }
 }
+
+/* Set-up steps (decision 36, amended): one list, shown under the Referral Health choice and on every screen after it */
+.setup { display: flex; flex-direction: column; gap: 16px; }
+.setup li { display: grid; grid-template-columns: 24px 1fr; column-gap: 8px; }
+.setup-n { color: var(--muted); font-size: 16px; line-height: 1.5; }
+.setup-l { font-size: 16px; font-weight: 500; line-height: 1.5; }
+.setup-st { font-size: 13px; line-height: 1.4; color: var(--muted); margin-top: 2px; }
+.setup li.on .setup-st { color: var(--ink); font-weight: 500; }
+.setup li p + p:not(.setup-st) { margin-top: 4px; }
+.setup.compact { gap: 4px; }
+.setup.compact .setup-l { font-weight: 400; }
+.who-rh { display: flex; flex-direction: column; }
+.who-setup-lead { margin: 16px 0 8px; color: var(--muted); }
+.who-rh + .btn { margin-top: 24px; }
+.block.mt0 { margin-top: 0; }
+/* Referral Health side, 19 Dec: tracker groups that match the practice's set-up steps, a one-line tracker on phones,
+   the How to reach them block, and the who-screen levels lead. Existing type, colour and spacing tokens only. */
+.tgroups { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--gutter); padding-top: 24px; }
+.tgroups p { font-size: 14px; color: var(--muted); }
+.tgroups + .tracker { padding-top: 8px; }
+.tracker.t8 { grid-template-columns: repeat(8, 1fr); }
+.tline { display: none; }
+.reach { margin-bottom: 40px; }
+.reach-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px 24px; margin-top: 16px; }
+.reach-facts dd { margin-top: 4px; }
+.block-line { display: block; }
+.block-line + .block-line { margin-top: 4px; }
+.block-line .small { display: block; }
+.tier-lead { margin-top: 8px; max-width: 40em; }
+.tier-lead + .tier-list { margin-top: 16px; }
+@media (max-width: 880px) {
+  .tgroups { display: none; }
+  .tracker-w { padding-top: 24px; }
+  .tline { display: flex; width: 100%; }
+  .tracker.t8 { grid-template-columns: 1fr; }
+  .tracker-w:not(.open) .tracker { display: none; }
+  .tracker-w.open .tracker { padding-top: 16px; }
+}

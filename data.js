@@ -143,6 +143,8 @@ window.RH_DATA = {
         row: { what: 'Call request, first contact', dueAt: 'Tue 17 Nov, 3:05 pm' }, last: 'Claimed · Mon 16 Nov', next: 'First contact · overdue' },
       { id: 'pelican', name: 'Pelican Street Eye Doctors', stage: 'attempted', holder: 'Maria', received: null,
         attempts: [['Tue 17 Nov, 11:00 am', 'Message left', 'phone', 'Maria']], nextAttempt: 'Wed 18 Nov, 11:00 am',
+        // A first-pick change before the call (decision 38: changes only arrive before the call).
+        changed: { at: 'Tue 17 Nov, 4:40 pm', added: ['Ferncliff Family Practice'], removed: ['Quay Road Eyecare'] },
         row: { what: 'Next contact attempt', dueAt: 'Wed 18 Nov, 11:00 am' }, last: 'Message left · Tue 17 Nov', next: 'Next attempt · today, 11:00 am' },
       { id: 'tidewater', name: 'Tidewater Ophthalmology', stage: 'new', holder: null, received: 'Tue 17 Nov, 2:30 pm',
         row: { what: 'Call request, first contact', dueAt: 'Wed 18 Nov, 2:30 pm' }, last: 'Request arrived · Tue 17 Nov', next: 'First contact · today, 2:30 pm',
@@ -152,16 +154,16 @@ window.RH_DATA = {
         row: { what: 'Call time has passed', sub: 'Booked Tue 17 Nov, 3:00 pm. Not marked as held.', dueAt: 'Tue 17 Nov, 3:00 pm' }, last: 'Booked · Mon 16 Nov', next: 'Mark call as held · time has passed' },
       { id: 'larkhill', name: 'Larkhill Eye Clinic', stage: 'record', holder: 'Peter', received: null,
         held: 'Tue 17 Nov',
-        recordMissing: ['plans', 'nextHolder', 'nextDate'],
+        recordMissing: ['nextHolder', 'nextDate'],
         row: { what: 'Record not complete' }, last: 'Call held · Tue 17 Nov', next: 'Complete record · today' },
       { id: 'stonebridge', name: 'Stonebridge Eye Centre', stage: 'summary', holder: 'Peter', received: null, summaryTo: 'reception@stonebridgeeye.example',
         held: 'Tue 17 Nov',
         row: { what: 'Summary not sent', sub: 'Call held Tue 17 Nov' }, last: 'Record completed · Tue 17 Nov', next: 'Send summary · today' },
       { id: 'banksia', name: 'Banksia Grove Eye Clinic', stage: 'followup', holder: 'Peter', received: null,
-        sent: 'Wed 11 Nov',
-        status: 'Follow-up due 18 Nov', changed: true,
+        held: 'Tue 10 Nov', sent: 'Wed 11 Nov', value: 600,
+        status: 'Follow-up due 18 Nov',
         row: { what: 'Follow-up due', dueText: 'Due today' }, last: 'Summary sent · Wed 11 Nov', next: 'Follow-up call · today' },
-      { id: 'lyrebird', name: 'Lyrebird Eye Associates', stage: 'closed', status: 'Signed up', holder: 'Maria', received: null, last: 'Signed up · Fri 6 Nov', next: '', closed: true, closedLine: 'Signed up 6 Nov' },
+      { id: 'lyrebird', name: 'Lyrebird Eye Associates', stage: 'closed', status: 'Signed up', level: 'Tier B', holder: 'Maria', received: null, last: 'Signed up · Fri 6 Nov', next: '', closed: true, closedLine: 'Signed up 6 Nov' },
       { id: 'fenwick', name: 'Fenwick Road Eye Specialists', stage: 'closed', status: 'Not now', holder: 'Peter', received: null, last: 'Not now · Mon 9 Nov', next: '', closed: true, closedLine: 'Not now' }
     ],
     rowOrder: ['corella', 'mulga', 'pelican', 'tidewater', 'hand', 'larkhill', 'stonebridge', 'banksia'],
@@ -182,6 +184,8 @@ window.RH_DATA = {
       releasedAt: 'Wed 18 Nov, 10:05 am',
       reasons: ['We could not find referral numbers in the files.', 'The files cover one month only. The report needs at least two.', 'We could not tell which month each file covers.', 'The files would not open.', 'The files included patient details, so we have removed them. Please send referral numbers only.']
     },
+    // Seeded practices other than Kellaway hold no named people: the record names the role only.
+    seededAttendee: 'Practice manager',
     kellaway: {
       received: 'Wed 18 Nov, 9:12 am',
       cancelled: 'Thu 19 Nov, 8:05 am',
@@ -199,29 +203,31 @@ window.RH_DATA = {
         summarySent: 'Fri 20 Nov, 4:10 pm',
         changed: 'Mon 23 Nov, 8:15 am'
       },
-      booking: { date: 'Fri 20 Nov 2026', time: '2:30 pm', channel: 'Phone', attends: 'Priya, Dr Tomas' },
+      // Who attends comes from the request (Takes the call, Asked by), never sample names.
+      booking: { date: 'Fri 20 Nov 2026', time: '2:30 pm', channel: 'Phone' },
       changed: { field: 'Best time', old: 'Weekdays after 2 pm', now: 'Mornings before 10 am' },
       record: {
-        channel: 'Phone', fromPractice: 'Priya, Dr Tomas', fromRH: 'Peter',
+        channel: 'Phone', fromRH: 'Peter',
         corrections: [
           { clinic: 'Marlow Vale Medical', person: 'Dr Colin Abara', type: 'Retired', note: 'Retired in September. Practice confirmed.', emailLine: 'Dr Colin Abara has retired.' },
           { clinic: 'Bellbird Optical', person: 'Ruby Sato', type: 'On leave', note: 'Back in the new year.', emailLine: 'Ruby Sato is on leave.' }
         ],
         countReason: 'Marlow Vale Medical removed (2). Dr Abara has retired.',
-        value: 1000, givenBy: 'Dr Tomas', worked: '$1,000 × 32 referrals. August against October.',
+        value: 1000, worked: '$1,000 × 32 referrals. August against October.',
         shortlistAdded: ['Ferncliff Family Practice'],
         shortlistConfirmed: 'Confirmed with the practice',
-        plans: 'Tier C', planNotes: 'Wants to see what the visits plan covers before deciding.',
+        level: 'Not yet', talked: ['Tier B', 'Tier C'], planNotes: 'Wants to know what the visits cover before choosing.',
         questions: 'Asked how often a consultant would visit. Asked whether GPs and optometrists are handled the same way.',
-        outcome: 'Follow-up due', nextStep: 'Call Priya for a decision on a plan', nextHolder: 'Peter', nextDate: 'Wed 25 Nov 2026'
+        outcome: 'Follow-up due', nextStep: 'Call Priya to see how much help suits the practice', nextHolder: 'Peter', nextDate: 'Wed 25 Nov 2026'
       },
       email: {
         to: 'priya@kellawaypoint.example',
         from: 'Peter, Referral Health',
         subject: 'Summary of our conversation, with your estimate',
-        opening: 'Thank you for your time on Friday 20 November, and please thank Dr Tomas as well. Here is what we covered, in writing.',
+        // Opening is built from the call date: "Thank you for your time on {call date}. Here is what we covered, in writing."
+        callDate: 'Friday 20 November',
         confirmedOn: 'Friday 20 November',
-        nextLine: 'A call with you for a decision on a plan. Peter will do this by Wednesday 25 November.',
+        nextLine: 'Peter will call you on Wednesday 25 November to see how much help suits you.',
         reportLink: 'referralhealth.example/report/sample',
         closing: 'If anything here is not as you remember it, reply to this email and I will correct it.',
         signoff: 'Peter\nReferral Health\npeter@referralhealth.example'
