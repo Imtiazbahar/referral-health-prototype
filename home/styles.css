@@ -280,7 +280,7 @@ a { color: inherit; text-decoration: none; }
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: 13px; font-weight: 500; letter-spacing: 0.6px;
 }
-.step-cell p:last-child { font-size: 17px; line-height: 1.32; letter-spacing: -0.2px; text-wrap: pretty; }
+.step-cell p:last-child { font-size: 16px; line-height: 1.5; text-wrap: pretty; }
 
 /* ---------- Report: Pencil wgRoR ---------- */
 .report {
@@ -465,7 +465,6 @@ a { color: inherit; text-decoration: none; }
   .how-cross i:nth-child(15) { left: calc(100% - 6px); top: 554px; }
   .how-title { grid-area: 1 / 1 / span 2 / span 2; }
   .step-cell { min-height: 279px; height: 279px; padding: 24px 24px 28px; border-top: 0; }
-  .step-cell p:last-child { font-size: clamp(17px, calc(var(--w) * 0.0172), 22px); }
 
   .report { min-height: 1000px; padding: 120px 0 0; }
   .report-scrim {
