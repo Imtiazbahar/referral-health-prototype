@@ -341,6 +341,7 @@ select.input {
 .who-tiers { margin-top: 64px; }
 .who-tiers .caption { margin-top: 8px; }
 .tier-list { margin-top: 24px; }
+.tier-list + .caption { margin-top: 16px; }
 .tier-row { padding: 16px 0; border-bottom: 1px solid var(--rule); font-size: 16px; font-weight: 400; }
 .who-other { margin-top: 64px; max-width: 40em; }
 .who-other p { margin-top: 8px; }
