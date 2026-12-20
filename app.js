@@ -166,8 +166,11 @@
   const attrs = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== false).map(([k, v]) => (v === true ? k : `${k}="${esc(v)}"`)).join(' ');
   // One primary per screen: the blue pill on paper, the white pill on the band (onInk). Outline is the named who-screen secondary. Anything else secondary is a quiet link.
   function btn(kind, label, act, o = {}) {
-    const cls = kind === 'primary' ? `btn ${o.onInk ? 'btn-on-ink' : 'btn-primary'}${o.busy ? ' busy' : ''}` : kind === 'outline' ? 'btn btn-outline' : 'link';
-    return `<button ${attrs({ type: o.type || 'button', class: cls, 'data-act': act, 'data-arg': o.arg, id: o.id, 'aria-disabled': o.disabled ? 'true' : undefined, 'aria-describedby': o.describedby })}>${esc(label)}</button>`;
+    // The forward action is the homepage split button: a label part and a decorative sky arrow part. { plain: true } keeps the plain pill.
+    const split = kind === 'primary' && !o.plain;
+    const cls = kind === 'primary' ? `btn ${o.onInk ? 'btn-on-ink' : 'btn-primary'}${split ? ' btn-split' : ''}${o.busy ? ' busy' : ''}` : kind === 'outline' ? 'btn btn-outline' : 'link';
+    const inner = split ? `<span class="btn-label">${esc(label)}</span><span class="btn-arrow" aria-hidden="true"></span>` : esc(label);
+    return `<button ${attrs({ type: o.type || 'button', class: cls, 'data-act': act, 'data-arg': o.arg, id: o.id, 'aria-disabled': o.disabled ? 'true' : undefined, 'aria-describedby': o.describedby })}>${inner}</button>`;
   }
   const link = (label, act, arg, extra = '') => `<button type="button" class="link${extra ? ' ' + extra : ''}" data-act="${act}"${arg != null ? ` data-arg="${esc(arg)}"` : ''}>${esc(label)}</button>`;
   const footer = (extra) => `<div class="footer"><p>Referral numbers only. Practice-owned. No patient records.</p>${extra || ''}</div>`;
@@ -412,7 +415,7 @@
           <div class="readback"><p class="lead" id="readback-l1">${monthCounts().map((n, i) => `${MN[i]}: ${plural(n, 'file', 'files')}`).join(' · ')}</p><p class="small muted mt4">Patient and fee columns in these files were not read and are not kept.</p>${withoutLine}</div></div>
         <aside>${shortNote}<div class="file-area compact${shortNote ? ' mt40' : ''}">${btn('secondary', 'Choose files', 'use-sample')}<p class="small muted">${esc(W.uploadHint)}</p></div></aside></div>`
         : `<p class="mt24 measure">Up to six files. One per month, or one per month for each kind of referrer. We read referrer, clinic, month and number of referrals. Nothing else.</p>
-          <div class="file-area mt24">${btn(P.ds ? 'outline' : 'primary', 'Choose files', 'use-sample')}<p class="muted">Or drop the files here</p><p class="small muted">${esc(W.uploadHint)}</p></div>`;
+          <div class="file-area mt24">${btn(P.ds ? 'outline' : 'primary', 'Choose files', 'use-sample', { plain: true })}<p class="muted">Or drop the files here</p><p class="small muted">${esc(W.uploadHint)}</p></div>`;
       const kept = P.typedRows.some((r) => r.name.trim()) ? `<span class="small muted">${P.typedRows.filter((r) => r.name.trim()).length === 1 ? 'Your row is kept.' : `Your ${P.typedRows.filter((r) => r.name.trim()).length} rows are kept.`}</span>` : '';
       body = `<section><h2 class="h2">Upload your referral files</h2><p class="caption muted">We need referrals by referrer for each month. Clinic too, if your system has it. No patient records. No account needed.</p>${fileList}${probOpen ? '' : `<p class="inline mt40">${link('Can’t export? Type the numbers in', 'method', 'typed')}${kept}</p>`}</section>`;
     }
@@ -1553,7 +1556,7 @@
     const sub = `${esc(statusOf(pr))} · ${esc(pr.holder || 'Unassigned')}${lead ? ` · ${esc(lead)}` : ''}`;
     let main = '', seenInline = false;
     const sentEmail = () => (pr.sum.sent && pr.rec && (pr.sum.sent.at || pr.sum.sent.to) ? `<div class="mt96">${emailBody(pr, true)}</div>` : '');
-    if (pr.card) main = `${pr.card.then === 'held' ? '<p class="status" role="status">Call marked as held.</p>' : ''}<div class="proto-card"><p class="small muted">Prototype</p><p class="h2 mt8">${esc(W.timePasses)} ${esc(pr.card.label)}.</p><div class="mt24">${btn('primary', W.continue, 'p-card')}</div></div>`;
+    if (pr.card) main = `${pr.card.then === 'held' ? '<p class="status" role="status">Call marked as held.</p>' : ''}<div class="proto-card"><p class="small muted">Prototype</p><p class="h2 mt8">${esc(W.timePasses)} ${esc(pr.card.label)}.</p><div class="mt24">${btn('primary', W.continue, 'p-card', { plain: true })}</div></div>`;
     else if (st === 'new') { main = `<section><p>Claim this to become its holder.</p>${panelEnd(btn('primary', 'Claim', 'p-claim'))}</section><div class="mt96">${seenSection(pr)}</div>`; seenInline = true; }
     else if (st === 'contact' || st === 'followup') main = contactPanel(pr);
     else if (st === 'booking') main = bookingPanel(pr);
