@@ -365,7 +365,15 @@
       const note = s === 'nn' ? ' <span class="sn">· not needed this time</span>' : s === 'checking' ? ' <span class="sn">· being checked</span>' : '';
       const label = s === 'done' ? `<button type="button" class="sl" data-act="step" data-arg="${target}"><span class="n" aria-hidden="true">${mark}</span><span class="lbl">${esc(name)}</span></button>` : `<span class="n" aria-hidden="true">${mark}</span><span class="sl lbl">${esc(name)}${note}</span>`;
       return `<li class="${s === 'done' ? 'done' : cur ? 'current' : ''}" aria-label="Step ${i + 1} of 4, ${esc(name)}, ${word}"${cur ? ' aria-current="step"' : ''}>${label}</li>`;
-    }).join('')}</ol></nav>`;
+    }).join('')}</ol>${phoneNow(st, screen)}</nav>`;
+  }
+  // Phone: the four circles sit in one row and the current step's name sits on its own line under them.
+  // Hidden from screen readers, which already hear each step's full label in the list.
+  function phoneNow(st, screen) {
+    const i = st.findIndex((s) => s === 'cur' || s === 'checking');
+    if (i < 0) return '';
+    const name = i === 3 ? step4Name(false, screen) : STEP_NAMES[i];
+    return `<p class="stepper-now" aria-hidden="true">${esc(name)}${st[i] === 'checking' ? ' <span class="sn">· being checked</span>' : ''}</p>`;
   }
   // Practice side band (proof, report screen): wordmark, stepper, then one point. A way back on a drill-in.
   function band(o) {
