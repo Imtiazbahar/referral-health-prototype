@@ -616,8 +616,9 @@ select.input {
 .tracker.t8 { grid-template-columns: repeat(8, 1fr); }
 .tline { display: none; }
 .reach { margin-bottom: 40px; }
-.reach-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px 24px; margin-top: 16px; }
-.reach-facts dd { margin-top: 4px; }
+.reach-facts { display: flex; flex-wrap: wrap; gap: 16px 24px; margin-top: 16px; }
+.reach-facts > div { flex: 1 1 200px; max-width: 100%; } /* an item never narrower than its longest word, so an email stays on one line */
+.reach-facts dd { margin-top: 4px; overflow-wrap: break-word; }
 .block-line { display: block; }
 .block-line + .block-line { margin-top: 4px; }
 .block-line .small { display: block; }

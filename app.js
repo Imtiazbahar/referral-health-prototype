@@ -479,7 +479,7 @@
   function viewP2Hand() {
     const email = P.handSent || D.practice.contact;
     return band({ screen: 'p2-hand', title: 'Your files are sent. Nothing more to do for now.', line: '' })
-      + `<div class="wrap page"><p class="intro">A person from Referral Health will check them and build your report.</p><p class="h2 measure anywhere">We will email the link to ${esc(email)} within one business day.</p><p class="muted mt16">The link opens your report at step 2.</p><p class="muted mt8">You can close this page.</p>
+      + `<div class="wrap page"><p class="intro">A person from Referral Health will check them and build your report.</p><p class="h2 measure anywhere">We will email the link to ${esc(email).replace('@', '@<wbr>')} within one business day.</p><p class="muted mt16">The link opens your report at step 2.</p><p class="muted mt8">You can close this page.</p>
         <p class="inline mt40">${link('Change email', 'change-hand-email')}${link('Type the numbers in instead', 'hand-to-typed')}</p>
         ${P.handEdit ? `<form class="form mt40" data-form="hand-change" novalidate><div class="field"><label for="hand-email2">Email for your report link</label><div class="inline-field"><input class="input${P.handErr ? ' bad' : ''}" id="hand-email2" type="email" data-bind="P.handEmail" value="${esc(P.handEmail)}">${btn('primary', 'Send for checking', null, { type: 'submit' })}</div>${P.handErr ? `<p class="err">${esc(P.handErr)}</p>` : ''}<p class="help">Used only to send you this report.</p></div></form>` : ''}${footer()}</div>`;
   }
