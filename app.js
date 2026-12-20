@@ -361,9 +361,10 @@
       const word = s === 'done' ? 'done' : s === 'cur' ? 'current' : s === 'checking' ? 'being checked' : s === 'nn' ? 'not needed this time' : 'to come';
       const mark = s === 'done' ? ic('check') : s === 'nn' ? ic('minus') : String(i + 1);
       const target = i === 3 ? (P.ending ? endingRoute() : 'who') : STEP_ROUTE[i];
-      const label = s === 'done' ? `<button type="button" class="sl" data-act="step" data-arg="${target}"><span class="n" aria-hidden="true">${mark}</span><span class="lbl">${esc(name)}</span></button>` : `<span class="n" aria-hidden="true">${mark}</span><span class="sl lbl">${esc(name)}</span>`;
-      const note = s === 'nn' ? '<span class="sn">· not needed this time</span>' : s === 'checking' ? '<span class="sn">· being checked</span>' : '';
-      return `<li class="${s === 'done' ? 'done' : cur ? 'current' : ''}" aria-label="Step ${i + 1} of 4, ${esc(name)}, ${word}"${cur ? ' aria-current="step"' : ''}>${label}${note}</li>`;
+      // The note sits inside the name so it wraps with it on a phone, not in a column of its own.
+      const note = s === 'nn' ? ' <span class="sn">· not needed this time</span>' : s === 'checking' ? ' <span class="sn">· being checked</span>' : '';
+      const label = s === 'done' ? `<button type="button" class="sl" data-act="step" data-arg="${target}"><span class="n" aria-hidden="true">${mark}</span><span class="lbl">${esc(name)}</span></button>` : `<span class="n" aria-hidden="true">${mark}</span><span class="sl lbl">${esc(name)}${note}</span>`;
+      return `<li class="${s === 'done' ? 'done' : cur ? 'current' : ''}" aria-label="Step ${i + 1} of 4, ${esc(name)}, ${word}"${cur ? ' aria-current="step"' : ''}>${label}</li>`;
     }).join('')}</ol></nav>`;
   }
   // Practice side band (proof, report screen): wordmark, stepper, then one point. A way back on a drill-in.

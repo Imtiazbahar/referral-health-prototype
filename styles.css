@@ -151,7 +151,7 @@ a.wordmark { font-size: 16px; }
 .stepper .current .n { border-color: var(--sky); background: var(--sky); color: var(--ink); }
 .stepper button.sl { color: var(--on-ink); font-size: 14px; display: inline-flex; align-items: center; gap: 8px; }
 .stepper button.sl:hover { color: var(--paper); text-decoration: underline; text-underline-offset: 3px; }
-.stepper .sn { color: var(--on-ink); } /* derived: "Not needed this time" */
+.stepper .sn { color: var(--on-ink); font-weight: 400; } /* derived: "Not needed this time" */
 
 /* ---------- Page body ---------- */
 .page { padding-top: 40px; padding-bottom: 96px; }
