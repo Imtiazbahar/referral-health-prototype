@@ -325,22 +325,40 @@
 
   // Stepper state table (section 4). Step 3 is ticked only when the first pick holds at least one clinic.
   // With a set-up under way and no pick, step 3 is still to come: the clinics are chosen on the call.
+  // Step 4 is "setting up" from the call request until Referral Health starts contacting, then "under way" (current, not ticked).
+  // A talk-only call is "in progress" until the summary is sent, then ticked (content re-review R1).
+  function s4State(talk) {
+    if (!P.request || (P.request.cancelled && !P.request.stopped)) return 'done';
+    const ps = pStage(), k = teamK();
+    if (ps === 'stopped' || teamEnded()) return 'done';
+    if (talk) return k && k.sum && k.sum.sent ? 'done' : 'ip';
+    return ps === 'started' ? 'uw' : 'su';
+  }
   function steps(screen) {
     const n = pickCount(), r0 = P.ds ? rep() : null, talk = r0 && !r0.quiet.length && !n;
-    const s3 = n > 0 ? 'done' : talk ? 'nn' : 'to';
-    if (P.ending && screen === 'choose') return P.pickReturn === 'decision' && !active() ? ['done', 'done', 'cur', 'to'] : ['done', 'done', 'cur', 'done'];
-    if (P.ending && (['report', 'received', 'not-now', 'will-contact'].includes(screen) || (screen === 'decision' && P.change === 'request'))) return ['done', 'done', s3, 'done'];
+    const k = teamK(), callList = !n && k && recConfirmed(k) && shortList(k).length;
+    const s3 = n > 0 || callList ? 'done' : talk ? 'nn' : 'to', s4 = s4State(talk);
+    // Step 1 with a report: steps 2 to 4 keep their real states, never "to come" (return journey, finding A).
+    if ((screen === 'p1' || screen === 'p1b') && P.ds) {
+      const real = steps(nowPage());
+      return ['cur', real[1] === 'cur' ? 'done' : real[1], real[2] === 'cur' ? 'to' : real[2], real[3] === 'cur' ? 'to' : real[3]];
+    }
+    if (P.ending && screen === 'choose') return P.pickReturn === 'decision' && !active() ? ['done', 'done', 'cur', 'to'] : ['done', 'done', 'cur', s4];
+    if (P.ending && (['report', 'received', 'not-now', 'will-contact'].includes(screen) || (screen === 'decision' && P.change === 'request'))) return ['done', 'done', s3, s4];
     switch (screen) {
-      case 'p1': case 'p1b': return ['cur', 'to', 'to', 'to'];
+      case 'p1': case 'p1b': return P.handSent ? ['cur', 'checking', 'to', 'to'] : ['cur', 'to', 'to', 'to'];
       case 'p2': return ['done', 'cur', 'to', 'to'];
       case 'p2-hand': return ['done', 'checking', 'to', 'to'];
       case 'report': { const r = rep(); return r && !r.quiet.length ? ['done', 'done', 'nn', 'nn'] : ['done', 'cur', 'to', 'to']; }
       case 'choose': return ['done', 'done', 'cur', 'to'];
       case 'who': case 'decision': return ['done', 'done', s3, 'cur'];
-      default: return ['done', 'done', s3, 'done'];
+      default: return ['done', 'done', s3, s4];
     }
   }
   const STEP_ROUTE = ['p1', 'report', 'choose', null];
+  const STEP_NOTE = { nn: 'not needed this time', checking: 'being checked', su: 'setting up', uw: 'under way', ip: 'in progress' };
+  const LIVE = ['su', 'uw', 'ip'];
+  const curLike = (s) => s === 'cur' || s === 'checking' || LIVE.includes(s);
   const endingRoute = () => (P.ending === 'd2' ? 'received' : P.ending === 'self' ? 'will-contact' : 'not-now');
   function step4Name(done, screen) {
     const r = P.ds ? rep() : null, talk = r && !r.quiet.length && !pickCount();
@@ -357,12 +375,12 @@
     const st = steps(screen);
     return `<nav aria-label="Steps"><ol class="stepper">${st.map((s, i) => {
       const name = i === 3 ? step4Name(s === 'done', screen) : STEP_NAMES[i];
-      const cur = s === 'cur' || s === 'checking';
-      const word = s === 'done' ? 'done' : s === 'cur' ? 'current' : s === 'checking' ? 'being checked' : s === 'nn' ? 'not needed this time' : 'to come';
+      const cur = curLike(s);
+      const word = s === 'done' ? 'done' : s === 'cur' ? 'current' : s === 'to' ? 'to come' : STEP_NOTE[s];
       const mark = s === 'done' ? ic('check') : s === 'nn' ? ic('minus') : String(i + 1);
       const target = i === 3 ? (P.ending ? endingRoute() : 'who') : STEP_ROUTE[i];
       // The note sits inside the name so it wraps with it on a phone, not in a column of its own.
-      const note = s === 'nn' ? ' <span class="sn">· not needed this time</span>' : s === 'checking' ? ' <span class="sn">· being checked</span>' : '';
+      const note = STEP_NOTE[s] ? ` <span class="sn">· ${STEP_NOTE[s]}</span>` : '';
       const label = s === 'done' ? `<button type="button" class="sl" data-act="step" data-arg="${target}"><span class="n" aria-hidden="true">${mark}</span><span class="lbl">${esc(name)}</span></button>` : `<span class="n" aria-hidden="true">${mark}</span><span class="sl lbl">${esc(name)}${note}</span>`;
       return `<li class="${s === 'done' ? 'done' : cur ? 'current' : ''}" aria-label="Step ${i + 1} of 4, ${esc(name)}, ${word}"${cur ? ' aria-current="step"' : ''}>${label}</li>`;
     }).join('')}</ol>${phoneNow(st, screen)}</nav>`;
@@ -370,10 +388,11 @@
   // Phone: the four circles sit in one row and the current step's name sits on its own line under them.
   // Hidden from screen readers, which already hear each step's full label in the list.
   function phoneNow(st, screen) {
-    const i = st.findIndex((s) => s === 'cur' || s === 'checking');
+    // A live step 4 (setting up, under way, in progress) is named on every screen, step 1 included (re-review UX note).
+    const live = st.findIndex((s) => LIVE.includes(s)), i = live >= 0 ? live : st.findIndex(curLike);
     if (i < 0) return '';
     const name = i === 3 ? step4Name(false, screen) : STEP_NAMES[i];
-    return `<p class="stepper-now" aria-hidden="true">${esc(name)}${st[i] === 'checking' ? ' <span class="sn">· being checked</span>' : ''}</p>`;
+    return `<p class="stepper-now" aria-hidden="true">Step ${i + 1} · ${esc(name)}${st[i] !== 'cur' ? ` <span class="sn">· ${STEP_NOTE[st[i]]}</span>` : ''}</p>`;
   }
   // Practice side band (proof, report screen): wordmark, stepper, then one point. A way back on a drill-in.
   function band(o) {
@@ -412,8 +431,13 @@
           ${P.handErr ? `<p class="err" id="hand-err">${esc(P.handErr)}</p>` : ''}<p class="help" id="hand-help">Used only to send you this report.</p></div>
         <p>${link('Not now, show my other options', 'close-hand')}</p></form>` : '';
     const withoutLine = P.without ? `<p class="mt8">Built without ${esc(problemFile())}. The report will say ${MN[2]} may be incomplete.</p>` : '';
-    const haveReport = P.ds ? `<section class="have-report"><h2 class="h2">Your report is still here</h2><p class="caption muted">${esc(D.months.range)}. New numbers replace it and start a new first pick. This report stays until the new one is built.${active() ? ' You have asked for a call from a person from Referral Health, so Referral Health will get the new report as an update.' : ''}</p>
-        <div class="inline slice-quiet mt24">${btn(P.files.length || P.method === 'typed' ? 'outline' : 'primary', 'Go to your report', 'go', { arg: 'report' })}${active() ? link('See your set-up', 'go', 'received') : ''}</div></section>` : '';
+    // With an ending or a set-up, the panel leads with where the practice stands and goes to its now page (return journey, section 5).
+    const where = P.ds ? whereNow() : null, quietP = P.files.length || P.method === 'typed' ? 'outline' : 'primary';
+    const caption = P.ds ? `<p class="caption muted${where ? ' mt24' : ''}">${esc(D.months.range)}. New numbers replace it and start a new first pick. This report stays until the new one is built.${active() ? ' You have asked for a call from a person from Referral Health, so Referral Health will get the new report as an update.' : ''}</p>` : '';
+    const haveReport = !P.ds ? '' : where ? `<section class="have-report"><h2 class="h2">Your report is still here</h2><p class="mt8">${esc(where.text)}</p>
+        <div class="inline slice-quiet mt24">${btn(quietP, where.label, 'go-now')}${link('Go to your report', 'go', 'report')}</div>${caption}</section>`
+      : `<section class="have-report"><h2 class="h2">Your report is still here</h2>${caption}
+        <div class="inline slice-quiet mt24">${btn(quietP, 'Go to your report', 'go', { arg: 'report' })}</div></section>`;
     const reason = blocker();
     let body;
     if (P.method === 'typed') body = viewTyped();
@@ -503,7 +527,7 @@
   function mailPattern(o) {
     const c = P.copy;
     if (!c.open && c.sent) { protoNote = W.noEmail; return `<div class="mail mail-sent" role="status"><p>Link sent to ${esc(c.sent)}.</p><p class="mt8">${link('Send again', 'copy-again')}</p></div>`; }
-    if (!c.open) return `<div class="mail-opener">${o.opener === 'primary' ? btn('primary', 'Email my report', 'copy-open') : link('Email my report', 'copy-open')}</div>`;
+    if (!c.open) return `${o.lead && !linkSentTo() ? '<p class="mail-lead">To open your report somewhere else, email it to yourself.</p>' : ''}<div class="mail-opener">${o.opener === 'primary' ? btn('primary', 'Email my report', 'copy-open') : link('Email my report', 'copy-open')}</div>`;
     return `<form class="mail mail-form" data-form="copy" novalidate><p class="mail-lead" id="copy-help">${esc(mailHelp())}</p><input class="input${c.err ? ' bad' : ''}" id="copy-email" type="email" autocomplete="email" placeholder="Email" data-bind="P.copy.email" value="${esc(c.email)}" aria-labelledby="copy-help"${c.err ? ' aria-describedby="copy-err" aria-invalid="true"' : ''}>${c.err ? `<p class="err" id="copy-err">${esc(c.err)}</p>` : ''}<div class="form-end">${btn(o.send === 'primary' ? 'primary' : 'outline', 'Send the link', null, { type: 'submit' })}${link('Cancel', 'copy-cancel')}</div></form>`;
   }
   /* ---------- R1 Report (step 2) ---------- */
@@ -525,19 +549,21 @@
     const asides = cells.length ? `<div class="asides">${cells.join('')}</div>` : '';
     const replace = P.replaceOpen ? `<div class="confirm mt64"><p class="strong">New numbers start a new first pick. This report stays until the new one is built.</p>${active() ? '<p>You have asked for a call from a person from Referral Health, so Referral Health will get the new report as an update.</p>' : ''}<p class="acts">${link('Replace numbers', 'replace-go')}${link('Cancel', 'replace')}</p></div>` : '';
     const foot = footer(P.replaceOpen ? '' : link('Replace numbers', 'replace'));
+    // Opened from an emailed link with an ending or a set-up: one line says where the practice stands, with a way to it.
+    const wh = whereNow(), whereLine = wh ? `<p class="status mt24">${esc(wh.text)}${link(wh.label, 'go-now')}</p>` : '';
     const idLine = nobody ? `<p class="small muted mt16">Your referral report · ${esc(D.months.range)} · ${esc(identity)}${esc(checked)}</p>` : '';
     if (nobody && !P.ending) {
       const closing = `<section class="mt96"><p>Check again after ${D.months.next} is complete. Three new months may show a change these did not.</p><p class="mt8">You can close this page.</p>
         <h2 class="h2 mt64">Email me a link</h2><div class="mt24">${copyForm('We’ll email you a link to this report, so you can show it to the specialist. Used only to send this link.', true)}</div>
         <p class="inline mt40">${link('Talk to a person from Referral Health', 'talk')}${link('Choose clinics anyway', 'choose-anyway')}</p></section>`;
-      return head + `<div class="wrap pb64">${finding(r, '', idLine)}${asides}${closing}${replace}${foot}</div>`;
+      return head + `<div class="wrap pb64">${whereLine}${finding(r, '', idLine)}${asides}${closing}${replace}${foot}</div>`;
     }
     const table = nobody ? '' : `<div><h2 class="h2">Who has gone quiet</h2><p class="caption muted">Clinics that sent fewer referrals, or none, in ${MN[2]} than in ${MN[0]}. It does not say why, or what happens next.</p><p class="caption small muted">Check the clinic names. One place written two ways can look like a clinic that sent none.</p>${reportTable(r, ctx)}</div>`;
     const after = P.ending;
     const next = after
       ? `<div class="next"><div class="inline slice-quiet">${(nobody && !pickCount()) || postCall() ? '' : link('Change my first pick', 'change-pick')}${active() ? '' : link(pickCount() ? 'Have Referral Health contact the clinics you picked' : nobody ? 'Talk your report through with Referral Health' : 'Have Referral Health contact your quiet referrers', 'ask-report')}</div>${btn('primary', after === 'd2' ? (nobody && !pickCount() ? 'Back to your call from Referral Health' : 'Back to your set-up') : 'Done', 'go', { arg: endingRoute() })}</div>`
       : `<div class="next"><div><p class="lead">Next, pick the referrer clinics to contact first.</p></div>${btn('primary', 'Pick referrer clinics', 'go', { arg: 'choose' })}</div>`;
-    return head + `<div class="wrap pb64">${finding(r, caution, nobody ? idLine : checkedBody)}${table}${asides}${next}${replace}${foot}</div>`;
+    return head + `<div class="wrap pb64">${whereLine}${finding(r, caution, nobody ? idLine : checkedBody)}${table}${asides}${next}${replace}${foot}</div>`;
   }
   /* ---------- C1 Choose who to contact (step 3) ---------- */
   function pickRow(c, r, mark) {
@@ -608,10 +634,10 @@
     const s = pickSummary(r, P.picks);
     return band({ screen: 'will-contact', title: 'You’re done. Your practice will contact these referrer clinics.', line: 'Your first pick is kept.' })
       + `<div class="wrap page"><p>Nobody from Referral Health will contact you or these clinics unless you ask.</p><p class="mt8">You can close this page.</p>
-        <p class="muted mt8">To come back, open this page on this device. From anywhere else, use the link Referral Health emails you.</p>
+        <p class="muted mt8">${comeBack(false)}</p>
         ${s.n ? `<div class="mt40">${fpLockup(false)}</div>` : ''}
-        <div class="mt40 self-mail">${mailPattern({ opener: 'primary', send: 'primary' })}</div>
-        <p class="inline mt40 slice-quiet">${link('View my report', 'go', 'report')}${link('Change my first pick', 'change-pick')}${link('Have Referral Health contact them instead', 'ask-later')}</p>${footer()}</div>`;
+        <div class="mt40 self-mail">${mailPattern({ opener: 'primary', send: 'primary', lead: true })}</div>
+        <p class="inline mt40 slice-quiet">${link('View my report', 'go', 'report')}${link('Change my first pick', 'change-pick')}${link('Have Referral Health contact them instead', 'ask-later')}${newerLink()}</p>${footer()}</div>`;
   }
   /* ---------- D1 Request a call (step 4) ---------- */
   // The three set-up steps (decision 36, amended). Same labels everywhere; statuses and detail vary by screen.
@@ -673,7 +699,8 @@
     const b = k && k.booking, bAt = b ? `${longDay(b.date)}, ${b.time}` : '', bBy = b ? String(b.channel).toLowerCase() : '';
     const heldDay = k && k.held ? longDay(k.held) : '', sentDay = k && k.sum.sent ? longDay(k.sum.sent.at) : '', fuDay = k && k.followupDue ? longDay(k.followupDue) : '';
     const missed = k && k.dnhCall ? longDay(k.dnhCall) : '';
-    const confirmedNow = !!(k && k.rec && k.recDone && k.rec.status === 'Confirmed with the practice');
+    const confirmedNow = recConfirmed(k) && listShown(k);
+    const heldLine = stillToConfirm(k) ? `Call held ${heldDay}. Your first pick is still to confirm.` : `Call held ${heldDay}.`;
     // The team's recorded stage sets the title, band and set-up list (decision 38).
     let title = talkOnly ? 'You’re done. Referral Health will call you.' : 'Set-up has started. Referral Health will call you.';
     let line = talkOnly ? 'There is nothing more to do. You can close this page.' : 'There is nothing more to do now. You can close this page.';
@@ -684,20 +711,20 @@
       const s = pickSummary(r, P.picks), sl0 = k && k.held ? shortList(k) : [];
       const said = ps === 'teamnotnow' ? 'You told Referral Health to wait.' : what && what !== 'No-show' ? 'Your call did not go ahead.' : 'Referral Health could not reach you for your call.';
       // After a held call the call and the clinics still stand: coming back picks up at choosing a level (decision 44).
-      const lock = sl0.length ? clinicLock(k.rec.status === 'Confirmed with the practice' ? 'Your confirmed clinics' : 'Your shortlist · not yet confirmed', sl0) : s.n ? fpLockup(false) : '';
+      const lock = sl0.length ? clinicLock(k.rec.status === 'Confirmed with the practice' ? 'Your confirmed clinics' : 'Your first pick · to confirm', sl0) : s.n ? fpLockup(false) : '';
       const again = ps === 'teamnotnow' && !talkOnly ? link('Talk to Referral Health about how much help you need', 'ask-level') : link(s.n ? 'Have Referral Health contact these clinics' : talkOnly ? 'Talk your report through with Referral Health' : 'Have Referral Health contact your quiet referrers', 'request-again');
       return band({ screen: 'received', title: lock ? 'Your report and clinics are yours to keep.' : 'Your report is yours to keep.', line: 'Nobody from Referral Health will contact you or these clinics.' })
-        + `<div class="wrap page"><p>${esc(said)}</p><div class="mt40">${lock}</div><div class="next"><div class="inline slice-quiet">${link('View my report', 'go', 'report')}${again}</div></div>${footer()}</div>`;
+        + `<div class="wrap page"><p>${esc(said)}</p><div class="mt40">${lock}</div><div class="next"><div class="inline slice-quiet">${link('View my report', 'go', 'report')}${again}${newerLink()}</div></div>${footer()}</div>`;
     }
     if (P.levelAsk && k && !k.levelAsked) {
       // Decision 44: the practice asks to choose a level; no second free call.
       const sl0 = shortList(k);
       return band({ screen: 'received', title: 'Pick up where you left off', line: 'Your call and your clinics still stand, so there is no second free call.' })
-        + `<div class="wrap page"><div class="split-even"><div>${setupList({ noPick: false, status: ['Done', 'Next', 'To come'], detail: [`Call held ${heldDay}.`], lines: [null, `Referral Health gets in touch within one business day, on ${req.contact}.`, null] })}
+        + `<div class="wrap page"><div class="split-even"><div>${setupList({ noPick: false, status: ['Done', 'Next', 'To come'], detail: [heldLine], lines: [null, `Referral Health gets in touch within one business day, on ${req.contact}.`, null] })}
         ${P.levelFail ? '<p class="err mt24" role="alert">We could not send this to Referral Health. Nothing has changed. Try again.</p>' : ''}<div class="form-end mt40">${btn('primary', 'Ask for the follow-up call', 'level-send')}${link('Not now', 'level-cancel')}</div></div>
-        <div>${sl0.length ? clinicLock(k.rec.status === 'Confirmed with the practice' ? 'Your confirmed clinics' : 'Your shortlist · not yet confirmed', sl0) : ''}</div></div>${footer()}</div>`;
+        <div>${sl0.length ? clinicLock(k.rec.status === 'Confirmed with the practice' ? 'Your confirmed clinics' : 'Your first pick · to confirm', sl0) : ''}</div></div>${footer()}</div>`;
     }
-    if (ps === 'levelask') { title = 'Referral Health will call you about how much help you need.'; line = 'There is nothing more to do now.'; status = ['Done', 'Now', 'To come']; lines = [`Call held ${heldDay}.`, `You asked ${longDay(k.levelAsked)}. Referral Health gets in touch within one business day, on ${req.contact}.`, null]; }
+    if (ps === 'levelask') { title = 'Referral Health will call you about how much help you need.'; line = 'There is nothing more to do now.'; status = ['Done', 'Now', 'To come']; lines = [heldLine, `You asked ${longDay(k.levelAsked)}. Referral Health gets in touch within one business day, on ${req.contact}.`, null]; }
     if (ps === 'booked') { title = talkOnly ? 'Your call is booked.' : 'Set-up has started. Your call is booked.'; if (talkOnly) line = `${bAt}, by ${bBy}. There is nothing to do now.`; status[0] = 'Booked'; first = `Your call is booked for ${bAt}, by ${bBy}.`; }
     if (ps === 'dnh-follow' || ps === 'dnh-rebook') {
       // The line matches what happened: a move was agreed; a no-show or a call called off did not go ahead.
@@ -708,11 +735,11 @@
         : ps === 'dnh-follow' ? `Your call on ${missed} did not go ahead. Referral Health will be in touch on ${fuDay}.` : `Your call on ${missed} did not go ahead. Referral Health will be in touch to find another time.`;
     }
     if (ps === 'held') { title = 'Your call is done. Your summary comes next.'; line = 'There is nothing more to do now.'; status = ['Done', 'To come', 'To come']; lines = [`Call held ${heldDay}.`, 'After your summary arrives by email.', null]; }
-    if (ps === 'summary') { title = 'Your summary is in your email.'; line = talkOnly ? 'There is nothing more to do now.' : `Choose how much help you need on the follow-up call on ${fuDay}, or reply to your summary email.`; status = ['Done', 'Now', 'To come']; lines = [`Call held ${heldDay}.`, `Summary sent ${sentDay}. Referral Health follows up on ${fuDay}.`, null]; }
+    if (ps === 'summary') { title = 'Your summary is in your email.'; line = talkOnly ? 'There is nothing more to do now.' : `Choose how much help you need on the follow-up call on ${fuDay}, or reply to your summary email.`; status = ['Done', 'Now', 'To come']; lines = [heldLine, `Summary sent ${sentDay}. Referral Health follows up on ${fuDay}.`, null]; }
     if (ps === 'signed' || ps === 'signed-blocked' || ps === 'started') {
-      const tier = k.level.tier, chosen = `Chosen ${longDay(k.level.at)}: ${TIER_SCREEN[tier]}`;
+      const tier = k.level.tier, chosen = `Chosen ${longDay(k.level.at)}: ${tierScreen(tier, ps === 'signed-blocked' ? false : recConfirmed(k))}`;
       status = ['Done', 'Done', ps === 'started' ? 'Under way' : 'Now'];
-      lines = [`Call held ${heldDay}.`, chosen, ps === 'started' ? `Since ${longDay(k.job.started.at)}.` : ps === 'signed' ? `Starts by ${longDay(k.job.date)}. Only your confirmed clinics.` : 'Starts once your clinics are confirmed with you.'];
+      lines = [ps === 'signed-blocked' ? heldLine : `Call held ${heldDay}.`, chosen, ps === 'started' ? `Since ${longDay(k.job.started.at)}.` : ps === 'signed' ? `Starts by ${longDay(k.job.date)}. Only your confirmed clinics.` : 'Starts once your clinics are confirmed with you.'];
       title = ps === 'started' ? 'Referral Health is contacting your confirmed clinics.' : ps === 'signed' ? `Referral Health starts contacting your confirmed clinics by ${longDay(k.job.date)}.` : 'Referral Health starts once your clinics are confirmed.';
       line = ps === 'signed-blocked' ? 'Referral Health will confirm them with you first.' : 'There is nothing more to do now.';
     }
@@ -722,7 +749,7 @@
       const done = k ? [!!k.held, !!k.level, !!(k.job && k.job.started)] : [false, false, false];
       const cur = done.indexOf(false);
       status = done.map((d, i) => (d ? 'Done' : i === cur ? `Stopped ${at}` : 'Will not start'));
-      lines = [k && k.held ? `Call held ${heldDay}.` : null, k && k.level ? `Chosen ${longDay(k.level.at)}: ${TIER_SCREEN[k.level.tier]}` : null, null].map((l, i) => (done[i] ? l : ''));
+      lines = [k && k.held ? `Call held ${heldDay}.` : null, k && k.level ? `Chosen ${longDay(k.level.at)}: ${tierScreen(k.level.tier, confirmedNow)}` : null, null].map((l, i) => (done[i] ? l : ''));
     }
     const stages = [first, 'On the call, you talk through your report.', 'Afterwards, a written summary arrives by email.'];
     if (talkOnly && post) { if (ps === 'held') { title = 'Your call is done. Your summary comes next.'; line = 'There is nothing more to do now.'; } }
@@ -730,15 +757,17 @@
     const list = talkOnly ? (post ? '' : timeline(stages)) : setupList({ noPick, status, detail, lines });
     // After the call the clinics are confirmed or not yet confirmed, and the pick can no longer change.
     const sl = k && k.rec && post ? shortList(k) : [];
-    const confirmed = k && k.rec && k.recDone && k.rec.status === 'Confirmed with the practice';
+    const shown = listShown(k), confirmed = shown && recConfirmed(k), fromCall = shown && sl.length;
+    // Before the summary is sent the list is the practice's own first pick; the summary is the first place the call's result appears.
     const clinics = !post ? (pickCount() ? fpLockup(false) : '') : talkOnly ? ''
-      : `<div class="fp-lock"><div class="fp-head"><h3 class="h3">${confirmed ? 'Your confirmed clinics' : sl.length ? 'Your shortlist · not yet confirmed' : 'Your first pick · not yet confirmed'}</h3></div><div class="list">${(confirmed || sl.length ? sl.map((c) => ({ name: c.name, meta: c.people.length < c.all ? `${c.people.length} of ${plural(c.all, 'person', 'people')}` : plural(c.all, 'person', 'people') })) : pickSummary(r, P.picks).clinics.map((c) => ({ name: c.name, meta: c.people.length ? (pickState(P.picks, c) === 'some' ? someOf(P.picks, c) : plural(c.people.length, 'person', 'people')) : '' }))).map((c) => `<div class="fp-row"><p class="strong">${esc(c.name)}</p>${c.meta ? `<p class="small muted">${esc(c.meta)}</p>` : ''}</div>`).join('')}</div></div>`;
+      : !fromCall && !confirmed ? (pickCount() ? fpLockup(false) : '')
+      : `<div class="fp-lock"><div class="fp-head"><h3 class="h3">${confirmed ? 'Your confirmed clinics' : 'Your first pick · to confirm'}</h3></div><div class="list">${(confirmed || fromCall ? sl.map((c) => ({ name: c.name, meta: c.people.length < c.all ? `${c.people.length} of ${plural(c.all, 'person', 'people')}` : plural(c.all, 'person', 'people') })) : pickSummary(r, P.picks).clinics.map((c) => ({ name: c.name, meta: c.people.length ? (pickState(P.picks, c) === 'some' ? someOf(P.picks, c) : plural(c.people.length, 'person', 'people')) : '' }))).map((c) => `<div class="fp-row"><p class="strong">${esc(c.name)}</p>${c.meta ? `<p class="small muted">${esc(c.meta)}</p>` : ''}</div>`).join('')}</div></div>`;
     const rough = !talkOnly && !post ? `<div class="block${pickCount() ? '' : ' mt0'}"><h3>Optional</h3><p class="muted">If your report used Referral Health’s average, have a rough figure ready for what one referral is worth to your practice.</p></div>` : '';
     const stopBox = P.confirmStop ? `<div class="confirm mt24" role="alertdialog" aria-labelledby="st-h" aria-describedby="st-b"><p class="strong" id="st-h">Stop the set-up?</p><p class="muted" id="st-b">Referral Health will not follow up or contact ${confirmedNow ? 'your confirmed clinics' : 'these clinics'}. Your report stays here.</p>${P.stopFail ? '<p class="err" role="alert">We could not send this to Referral Health. Nothing has changed. Try again.</p>' : ''}<p class="acts">${link('Keep the set-up', 'keep-setup')}${link('Stop it', 'stop-setup')}</p></div>` : `<p class="mt24">${link('Stop the set-up', 'ask-stop')}</p>`;
     const canStop = postCall() && !talkOnly;
-    const next = ps === 'stopped' ? `<div class="next"><div></div><div class="next-act slice-quiet">${link('View my report', 'go', 'report')}</div></div>`
+    const next = ps === 'stopped' ? `<div class="next"><div></div><div class="next-act slice-quiet">${link('View my report', 'go', 'report')}${newerLink()}</div></div>`
       : post ? ''
-      : `<div class="next"><div><p class="muted">You can come back on this device to view your report or change your request.</p></div><div class="next-act slice-quiet">${link('View my report', 'go', 'report')}${link('Change my request', 'change-request')}</div></div>`;
+      : `<div class="next"><div><p class="muted">You can come back on this device to view your report or change your request.${linkSentTo() || (k && k.sum && k.sum.sent) ? ` ${comeBack(true)}` : ''}</p></div><div class="next-act slice-quiet">${link('View my report', 'go', 'report')}${link('Change my request', 'change-request')}</div></div>`;
     return band({ screen: 'received', title, line })
       + `<div class="wrap page">${P.updateLine && !post ? `<p class="status" role="status">${esc(P.updateLine)}</p>` : ''}<div class="split-even"><div>${list}${canStop ? stopBox : ''}</div>
       <div>${clinics}${rough}</div></div>
@@ -753,9 +782,9 @@
     const againLine = s.n ? 'You can have Referral Health contact these clinics at any time, from here or from your report.' : talk ? 'You can talk your report through with Referral Health at any time, on a free call, from here or from your report.' : 'You can have Referral Health contact your quiet referrers at any time, from here or from your report.';
     return band({ screen: 'not-now', title: s.n ? 'You’re done. Your report and first pick are yours to keep.' : 'You’re done. Your report is yours to keep.', line: P.cancelledLine ? (talk ? 'Your call request is cancelled. Nobody from Referral Health will call.' : s.n ? 'Your set-up is cancelled. Nobody from Referral Health will call you or contact these clinics.' : 'Your set-up is cancelled. Nobody from Referral Health will call you or contact any clinics.') : s.n ? 'Nobody from Referral Health will contact you or these clinics.' : 'Nobody from Referral Health will contact you.' })
       + `<div class="wrap page">${s.n ? fpLockup(false) : ''}
-        <p${s.n ? ' class="mt40"' : ''}>${againLine}</p><p class="mt8">To come back, open this page on this device. From anywhere else, use the link Referral Health emails you.</p><p class="mt8">You can close this page.</p>
-        <div class="mt40">${mailPattern({ opener: 'primary', send: 'primary' })}</div>
-      <div class="next"><div class="inline slice-quiet">${link('View my report', 'go', 'report')}${link('Change my first pick', 'change-pick')}${link(again, 'request-again')}</div></div>${footer()}</div>`;
+        <p${s.n ? ' class="mt40"' : ''}>${againLine}</p><p class="mt8">${comeBack(false)}</p><p class="mt8">You can close this page.</p>
+        <div class="mt40">${mailPattern({ opener: 'primary', send: 'primary', lead: true })}</div>
+      <div class="next"><div class="inline slice-quiet">${link('View my report', 'go', 'report')}${link('Change my first pick', 'change-pick')}${link(again, 'request-again')}${newerLink()}</div></div>${footer()}</div>`;
   }
   /* =====================================================================
      REFERRAL HEALTH SIDE (peters-side-flow.md rev 2, screen-words pass 2b)
@@ -810,9 +839,12 @@
   const TIER_OPT = { 'Tier A': 'Tier A · Contact and social posts', 'Tier B': 'Tier B · Contact, posts and a newsletter', 'Tier C': 'Tier C · Contact, posts, newsletter and visits' };
   // Decision 43: a level is described by what Referral Health does, never by a name or a need label.
   const TIER_DOES = { 'Tier A': 'contacts your confirmed clinics and posts about you on social media', 'Tier B': 'contacts your confirmed clinics, posts about you on social media and emails a newsletter to your referrers and others who could refer to you', 'Tier C': 'contacts your confirmed clinics, posts about you on social media, emails a newsletter and visits the clinics in person' };
-  const weDo = (t) => TIER_DOES[t].replace(/\bcontacts\b/, 'contact').replace(/\bposts\b/, 'post').replace(/\bemails\b/, 'email').replace(/\bvisits\b/, 'visit');
-  const TIER_EMAIL = Object.fromEntries(Object.keys(TIER_DOES).map((t) => [t, `We ${weDo(t)}.`]));
-  const TIER_SCREEN = Object.fromEntries(Object.keys(TIER_DOES).map((t) => [t, `Referral Health ${TIER_DOES[t]}.`]));
+  // While the list is not confirmed, every sentence that names the clinics says so (content fixes 22 Dec, naming rule 4).
+  const unconf = (s) => s.replace(/(contacts|Contacting) your confirmed clinics,?/, '$1 your clinics once they are confirmed,');
+  const tierDoes = (t, c) => (c === false ? unconf(TIER_DOES[t]) : TIER_DOES[t]);
+  const weDo = (t, c) => tierDoes(t, c).replace(/\bcontacts\b/, 'contact').replace(/\bposts\b/, 'post').replace(/\bemails\b/, 'email').replace(/\bvisits\b/, 'visit');
+  const tierEmail = (t, c) => `We ${weDo(t, c)}.`;
+  const tierScreen = (t, c) => `Referral Health ${tierDoes(t, c)}.`;
   const TIER_TALKED = { 'Tier A': 'Contacting your confirmed clinics and posting about you on social media.', 'Tier B': 'Contacting your confirmed clinics, posting about you on social media and emailing a newsletter to your referrers and others who could refer to you.', 'Tier C': 'Contacting your confirmed clinics, posting about you on social media, emailing a newsletter and visiting the clinics in person.' };
   const NEEDS = ['Time to contact the clinics', 'Being seen by referrers', 'Reaching more referrers', 'Talking face to face'];
   const DAYS_L = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], MONS_L = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -1444,9 +1476,9 @@
     const x = pr.rec, n = confirmedN(pr), confirmed = x.status === 'Confirmed with the practice';
     // Decision 45: the level is chosen after the call, so the summary never carries a chosen level.
     void n; void confirmed;
-    if (x.outcome === 'Not now') return ['What happens now', 'You chose not to go further for now. Nobody from Referral Health will contact you or the clinics on your shortlist. Your report stays yours, and you can ask us again at any time.'];
+    if (x.outcome === 'Not now') return ['What happens now', `You chose not to go further for now. Nobody from Referral Health will contact you or ${confirmed ? 'your confirmed clinics' : 'the clinics you picked'}. Your report stays yours, and you can ask us again at any time.`];
     const t = (x.talked || []).filter((v) => TIER_TALKED[v]);
-    return ['How much help suits you', t.length ? ['You do not need to choose until you are ready. Whatever you choose, we contact your confirmed clinics for you. We talked about:'].concat(t.map((v) => TIER_TALKED[v]), ['When you choose, it is paid for by subscription.']).join('\n') : 'We did not get to this on the call. We will talk it through with you next.'];
+    return ['How much help suits you', t.length ? [`You do not need to choose until you are ready. ${confirmed ? 'Whatever you choose, we contact your confirmed clinics for you.' : 'Whatever you choose, we contact your clinics for you once they are confirmed.'} We talked about:`].concat(t.map((v) => (confirmed ? TIER_TALKED[v] : unconf(TIER_TALKED[v]))), ['When you choose, it is paid for by subscription.']).join('\n') : 'We did not get to this on the call. We will talk it through with you next.'];
   }
   function emailBlocks(pr) {
     const x = pr.rec, r = prReport(pr), removed = removedClinics({ corr: x.corr }, r), used = toInt(x.count), est = recEst(pr);
@@ -1456,16 +1488,19 @@
     const confirmed = x.status === 'Confirmed with the practice';
     const list = shortList(pr).map((c) => `${c.name}${c.people.length ? ': ' + c.people.join(', ') : ''}`);
     const callDay = pr.held && pr.held !== 'earlier' ? longDay(pr.held) : E.callDate;
-    const shortText = (confirmed ? `Confirmed with you on ${callDay}:\n` : 'Not yet confirmed:\n') + list.join('\n') + (confirmed ? '' : '\nWe will confirm it with you before anything goes out.') + '\nNothing goes to any referrer who is not on your confirmed shortlist.';
+    // Direct contact only reaches these clinics; posts and a newsletter, when talked about, can reach a wider group (decisions 27 and 28).
+    const talked = x.outcome === 'Not now' ? [] : (x.talked || []).filter((v) => TIER_TALKED[v]);
+    const wider = talked.some((v) => v === 'Tier B' || v === 'Tier C') ? '\nSocial posts are public, and the newsletter goes to your referrers and others who could refer to you, so both can reach a wider group.' : talked.length ? '\nSocial posts are public, so they can reach more people than these clinics.' : '';
+    const shortText = (confirmed ? `Confirmed with you on ${callDay}:\n` : 'To confirm with you:\n') + list.join('\n') + (x.outcome === 'Not now' ? '' : confirmed ? '\nWe contact only these clinics directly.' : '\nWe will confirm these clinics with you before we contact any of them.') + wider;
     const [lh, lt] = levelBlock(pr);
     const tier = TIERS.includes(x.level);
     const next = tier || x.outcome === 'Not now' ? '' : x.nextStep === K.record.nextStep && x.nextHolder === K.record.nextHolder ? E.nextLine : `${x.nextStep}. ${x.nextHolder} will do this by ${noYear(x.nextDate)}.`;
     const blk = (head, text) => `<div class="eblock"><p class="flabel muted">${esc(head)}</p><p class="pre">${esc(text)}</p></div>`;
     const estTxt = `How it was worked: ${x.override ? x.worked : `${money(v)} × ${used} referrals.`}\nIt is the value of the referrals that came in ${MN[0]} and did not come in ${MN[2]}. One month’s difference, at your own figure.`;
     const estPair = est != null && !x.notGiven && r.quiet.length
-      ? `<div class="eblock"><p class="flabel muted">The estimate</p><p class="est-fig">${money(est)} per month.</p><p class="pre">${esc(estTxt)}</p><p class="strong mt8">This is an estimate, not a promise. It is not a forecast of referrals or income.</p></div>`
+      ? `<div class="eblock"><p class="flabel muted">The estimate</p><p class="est-fig">${money(est)} for one month.</p><p class="pre">${esc(estTxt)}</p><p class="strong mt8">This is an estimate, not a promise. It is not a forecast of referrals or income.</p></div>`
       : blk('The estimate', x.notGiven ? `We did not work out an estimate, because we do not yet have your value per referral. ${x.nextStep}` : `We did not work out an estimate. Nobody had gone quiet between ${MN[0]} and ${MN[2]}, so there was no drop to value.`);
-    return (x.notGiven || !r.quiet.length ? '' : blk('Your value per referral', `${money(v)}, given by ${givenName(x)}.`)) + blk('The drop in referrals', drop) + estPair + blk(confirmed ? 'Your shortlist' : 'Your first pick', shortText) + blk(lh, lt) + (next ? blk('Next step', next) : '') + blk('Your report', `Your report is still here: ${E.reportLink}. It is built from your referral numbers only. No patient records.`);
+    return (x.notGiven || !r.quiet.length ? '' : blk('Your value per referral', `${money(v)}, given by ${givenName(x)}.`)) + blk('The drop in referrals', drop) + estPair + blk(confirmed ? 'Your confirmed clinics' : 'Your first pick', shortText) + blk(lh, lt) + (next ? blk('Next step', next) : '') + blk('Your report', `Your report is still here: ${E.reportLink}. It is built from your referral numbers only. No patient records.`);
   }
   // "Hi {first name of the person who takes the call}," or "Hello," when no name is held.
   const greetFor = (pr) => { const q = reqInfo(pr); return q && q.takes ? `Hi ${q.takes.split(' ')[0]},` : 'Hello,'; };
@@ -1495,9 +1530,9 @@
     const opener = t.what === 'Moved to another time' ? null : t.what === 'Called off' ? `Your call on ${t.callDay} did not go ahead.` : `We missed you for your call on ${t.callDay}.`;
     if (t.kind === 'noshow-follow') return `${opener || 'As agreed, we will find another time for your call.'} We will be in touch on ${longDay(t.date)}. Nothing goes to any referrer in the meantime.`;
     if (t.kind === 'noshow-notnow') return `${opener ? opener.replace(/\.$/, ', so we have stopped here for now.') : 'As agreed, your call will not go ahead for now.'} Nobody from Referral Health will contact you or the clinics you picked. Your report stays yours, and you can ask for a free call again at any time.`;
-    if (t.kind === 'notnow-follow') return 'Thank you for letting us know. Nobody from Referral Health will contact you or the clinics on your shortlist. Your report stays yours, and you can ask us again at any time.';
+    if (t.kind === 'notnow-follow') return `Thank you for letting us know. Nobody from Referral Health will contact you or ${pr.rec && pr.rec.status === 'Confirmed with the practice' ? 'your confirmed clinics' : 'the clinics you picked'}. Your report stays yours, and you can ask us again at any time.`;
     const tier = pr.level.tier;
-    return `Thank you for choosing how much help you need. ${TIER_EMAIL[tier]} It is paid for by subscription. ${t.kind === 'signed-blocked' ? 'We start contacting your clinics once we have confirmed them with you.' : `We start contacting your ${plural(n, 'confirmed clinic', 'confirmed clinics')} by ${longDay(pr.job.date)}.`}`;
+    return `Thank you for choosing how much help you need. ${tierEmail(tier, t.kind === 'signed-blocked' ? false : undefined)} It is paid for by subscription. ${t.kind === 'signed-blocked' ? 'We start contacting your clinics once we have confirmed them with you.' : `We start contacting your ${plural(n, 'confirmed clinic', 'confirmed clinics')} by ${longDay(pr.job.date)}.`}`;
   }
   const tellSubject = (t) => (/^noshow/.test(t.kind) ? 'Your call with Referral Health' : 'Your set-up with Referral Health');
   function newTell(pr, kind, o) { const q = reqInfo(pr); return Object.assign({ kind, to: q ? uniq([q.askedC, q.takesC]).join(', ') : '', opening: '', other: false, how: '', note: '', sending: false, failed: false, toErr: '', howErr: false }, o || {}); }
@@ -1664,19 +1699,18 @@
     return false;
   }
   function socSteps(current) {
-    return `<div class="soc-steps" aria-label="Steps">${SOC_STEPS.map((name, i) => {
-      const n = i + 1, state = n < current ? 'done' : n === current ? 'cur' : '';
-      const mark = n < current ? '✓' : String(n);
-      return `<span class="${state}"><b>${mark}</b> ${esc(name)}</span>`;
-    }).join('')}</div><p class="small muted">Step ${current} of 4</p>`;
+    return `<ol class="tracker t4" aria-label="Steps">${SOC_STEPS.map((name, i) => {
+      const n = i + 1, state = n < current ? '' : n === current ? 'current' : 'later';
+      return `<li class="${state}"${n === current ? ' aria-current="step"' : ''}><p class="t">${esc(name)}</p></li>`;
+    }).join('')}</ol><p class="sr">Step ${current} of 4</p>`;
   }
   function socChoice(label, on, arg) {
-    return `<button type="button" class="soc-choice${on ? ' on' : ''}" role="radio" aria-checked="${on ? 'true' : 'false'}" data-act="soc-pick" data-arg="${esc(arg)}">${on ? '<span aria-hidden="true">✓</span>' : ''}<span>${esc(label)}</span></button>`;
+    return `<button type="button" class="opt choice" role="radio" aria-checked="${on ? 'true' : 'false'}" data-act="soc-pick" data-arg="${esc(arg)}"><span class="dot" aria-hidden="true"></span><span>${esc(label)}</span></button>`;
   }
   function socCards(d) {
     const v = socVersions(d);
     const block = socBlocked(d);
-    return `<div class="soc-versions">${['Facebook', 'LinkedIn', 'Instagram'].map((name) => `<article class="ver"><h3>${name}</h3><p>${esc(v[name])}</p></article>`).join('')}${block ? `<p class="err">${esc(block)}</p>` : ''}</div>`;
+    return `<div class="ver-list">${['Facebook', 'LinkedIn', 'Instagram'].map((name) => `<article class="ver-row"><h3>${name}</h3><p>${esc(v[name])}</p></article>`).join('')}${block ? `<p class="err">${esc(block)}</p>` : ''}</div>`;
   }
   function viewPosts() {
     const G = soc();
@@ -1691,7 +1725,7 @@
     const row = (p) => {
       const who = p.accounts === 'rh' ? 'Referral Health' : p.accounts === 'both' ? `${SOC_PRACTICE} and Referral Health` : SOC_PRACTICE;
       const when = p.status === 'scheduled' ? `Scheduled ${p.when}` : p.status === 'waiting' ? 'Waiting for OK' : p.status === 'posted' ? 'Posted' : p.status === 'closed' ? 'Closed' : 'Draft';
-      return `<div class="row"><p><strong>${esc(who)} · ${esc(p.template)}</strong></p><p>“${esc(p.line)}”</p><p class="muted">${esc(when)} · ${esc(p.holder || S.T.signedIn)}</p></div>`;
+      return `<div class="row post-row"><p class="strong">${esc(who)} · ${esc(p.template)}</p><p>“${esc(p.line)}”</p><p class="muted">${esc(when)} · ${esc(p.holder || S.T.signedIn)}</p></div>`;
     };
     const body = groups.map(([name, rows]) => `<section class="section"><h2 class="h2">${esc(name)}</h2>${rows.length ? `<div class="list">${rows.map(row).join('')}</div>` : '<p class="empty">None</p>'}</section>`).join('');
     const postedRows = PS.filter((p) => p.status === 'posted');
@@ -1700,11 +1734,11 @@
     const closed = G.showClosed ? (closedRows.length ? `<div class="list">${closedRows.map(row).join('')}</div>` : '<p class="empty">None</p>') : '';
     const note = G.note ? `<p class="status" role="status">${esc(G.note)}</p>` : '';
     const ok = PS.some((p) => p.status === 'waiting') ? `<p class="mt16">${link('Open the practice OK page', 'soc-open-ok')}</p>` : '';
-    return peterBand({ title: 'Posts', lead: 'Every post, for practices and for Referral Health.', primary: btn('primary', 'New post', 'soc-new', { onInk: true }) })
-      + `<div class="wrap page">${note}${body}
-      <p class="mt16">${link(G.showPosted ? 'Hide posted' : `Show posted (${postedRows.length})`, 'soc-fold', 'posted')}</p>${posted}
-      <p class="mt8">${link(G.showClosed ? 'Hide closed' : `Show closed (${closedRows.length})`, 'soc-fold', 'closed')}</p>${closed}${ok}
-      <section class="section"><h2 class="h2">Referral Health's accounts</h2><div class="list"><p class="row">Facebook · Referral Health · Connected</p><p class="row">LinkedIn · Referral Health · Connected</p><p class="row">Instagram · Referral Health · Connected</p></div></section></div>`;
+    return peterBand({ title: 'Posts', lead: 'Every post, for practices and for Referral Health.' })
+      + `<div class="wrap page posts-page"><div class="posts-act">${btn('primary', 'New post', 'soc-new')}</div>${note}${body}
+      <p class="posts-fold">${link(G.showPosted ? 'Hide posted' : `Show posted (${postedRows.length})`, 'soc-fold', 'posted')}</p>${posted}
+      <p class="posts-fold">${link(G.showClosed ? 'Hide closed' : `Show closed (${closedRows.length})`, 'soc-fold', 'closed')}</p>${closed}${ok}
+      <section class="section"><h2 class="h2">Referral Health’s accounts</h2><div class="list"><p class="row">Facebook · Referral Health · Connected</p><p class="row">LinkedIn · Referral Health · Connected</p><p class="row">Instagram · Referral Health · Connected</p></div></section></div>`;
   }
   function viewPost() {
     const d = soc().draft || blankDraft();
@@ -1724,14 +1758,14 @@
     const ask = step === 1 ? 'Whose accounts should this post use?' : step === 2 ? 'Which template?' : step === 3 ? 'Write the post.' : 'Check the image and the time.';
     let main = '';
     if (step === 1) {
-      main = `<div class="soc-col" role="radiogroup" aria-label="Whose accounts">${socChoice("Referral Health's accounts", d.accounts === 'rh', 'accounts:rh')}${socChoice("A practice's accounts", d.accounts === 'practice', 'accounts:practice')}${socChoice("Both: a practice's and Referral Health's", d.accounts === 'both', 'accounts:both')}</div>`
+      main = `<div class="choice-list" role="radiogroup" aria-label="Whose accounts">${socChoice("Referral Health’s accounts", d.accounts === 'rh', 'accounts:rh')}${socChoice("A practice’s accounts", d.accounts === 'practice', 'accounts:practice')}${socChoice("Both: a practice’s and Referral Health’s", d.accounts === 'both', 'accounts:both')}</div>`
         + (d.accounts && d.accounts !== 'rh' ? `<p class="small muted mt16">${esc(SOC_PRACTICE)}: Facebook connected · LinkedIn connected · Instagram connected.</p><p class="small muted">This version will ask ${esc(SOC_PRACTICE)} to OK it before anyone is posted.</p>` : '')
         + (d.accounts === 'rh' ? '<p class="small muted mt16">This version does not ask a practice to OK it.</p>' : '');
     }
     if (step === 2) {
-      main = `<div class="soc-col" role="radiogroup" aria-label="Template">${SOC_TEMPLATES.map((t) => {
+      main = `<div class="choice-list" role="radiogroup" aria-label="Template">${SOC_TEMPLATES.map((t) => {
         const off = d.accounts === 'rh' && !t.forRh;
-        return off ? `<p class="soc-choice" aria-disabled="true">${esc(t.name)} <span class="muted">For practice posts only.</span></p>` : socChoice(t.name, d.template === t.id, 'template:' + t.id);
+        return off ? `<p class="opt choice" aria-disabled="true"><span class="dot" aria-hidden="true"></span><span>${esc(t.name)} <span class="small">For practice posts only.</span></span></p>` : socChoice(t.name, d.template === t.id, 'template:' + t.id);
       }).join('')}</div>`;
     }
     if (step === 3) {
@@ -1748,16 +1782,16 @@
         fields.push(field({ id: 'soc-changed', label: 'What changed', value: d.whatChanged, bind: 'T.social.draft.whatChanged', live: '1' }));
         fields.push(field({ id: 'soc-from', label: 'From when', value: d.fromWhen, bind: 'T.social.draft.fromWhen', live: '1' }));
       }
-      if (d.template !== 'news') fields.push(field({ id: 'soc-how', label: 'How to refer', help: d.template === 'thanks' ? "Filled from Kellaway Point Eye Specialists' last post." : 'Follows “To refer a patient,”.', value: d.howTo, bind: 'T.social.draft.howTo', live: '1' }));
+      if (d.template !== 'news') fields.push(field({ id: 'soc-how', label: 'How to refer', help: d.template === 'thanks' ? 'Filled from Kellaway Point Eye Specialists’ last post.' : 'Follows “To refer a patient,”.', value: d.howTo, bind: 'T.social.draft.howTo', live: '1' }));
       const mention = d.template === 'thanks' || d.template === 'hear' ? `<p class="mt16">${link(d.mention ? 'Remove Hannah Brooks' : 'Mention a referrer', 'soc-mention')}</p>${d.mention ? '<p class="small muted">Mentioned: Hannah Brooks, Tarrow Street Optometry</p>' : '<p class="small muted">Only people and clinics on the confirmed shortlist.</p>'}` : '';
       main = `<p class="small muted">The three versions update as you type.</p><div class="soc-grid mt16"><div class="soc-col">${fields.join('')}${mention}</div>${socCards(d)}</div>`;
     }
     if (step === 4) {
-      main = `<div class="soc-grid"><div class="soc-col"><div class="ver ink"><p class="small">${esc(socPracticeName(d))}</p><p class="lead">${esc(tpl ? tpl.name : '')}</p></div><p class="small muted mt8">Nothing is uploaded in this prototype. A sample image stands in.</p>${field({ id: 'soc-alt', label: 'Alt text', help: 'What the image shows, for people who cannot see it.', value: d.alt, bind: 'T.social.draft.alt', live: '1' })}<div role="radiogroup" aria-label="When">${socChoice(d.accounts === 'rh' ? 'As soon as it is approved' : `As soon as ${SOC_PRACTICE} OKs it`, d.when === 'soon', 'when:soon')}${socChoice('Thu 26 Nov, 9:00 am', d.when === 'set', 'when:set')}</div><p class="small muted mt16">${d.accounts === 'rh' ? 'Nothing posts until you approve it.' : `Nothing posts until ${SOC_PRACTICE} OKs it.`}</p></div>${socCards(d)}</div>`;
+      main = `<div class="soc-grid"><div class="soc-col"><div class="ver ink"><p class="small">${esc(socPracticeName(d))}</p><p class="lead">${esc(tpl ? tpl.name : '')}</p></div><p class="small muted mt8">Nothing is uploaded in this prototype. A sample image stands in.</p>${field({ id: 'soc-alt', label: 'Alt text', help: 'What the image shows, for people who cannot see it.', value: d.alt, bind: 'T.social.draft.alt', live: '1' })}<div class="choice-list mt24" role="radiogroup" aria-label="When">${socChoice(d.accounts === 'rh' ? 'As soon as it is approved' : `As soon as ${SOC_PRACTICE} OKs it`, d.when === 'soon', 'when:soon')}${socChoice('Thu 26 Nov, 9:00 am', d.when === 'set', 'when:set')}</div><p class="small muted mt16">${d.accounts === 'rh' ? 'Nothing posts until you approve it.' : `Nothing posts until ${SOC_PRACTICE} OKs it.`}</p></div>${socCards(d)}</div>`;
     }
-    const back = step > 1 ? `<p class="mt16">${link('Back', 'soc-back')}</p>` : '';
-    return peterBand({ title, back: ['Posts', 'posts'], lead: 'Draft · Saved as you type.', primary: btn('primary', primary, 'soc-next', { onInk: true, disabled }) })
-      + `<div class="wrap page">${socSteps(step)}<h2 class="h2 mt16">${esc(ask)}</h2>${main}${back}</div>`;
+    const back = step > 1 ? link('Back', 'soc-back') : '';
+    return peterBand({ title, back: ['Posts', 'posts'], lead: 'Draft · Saved as you type.' })
+      + `<div class="wrap page post-page">${socSteps(step)}<h2 class="h2 post-ask">${esc(ask)}</h2>${main}<div class="form-end post-end">${btn('primary', primary, 'soc-next', { disabled })}${back}</div></div>`;
   }
   function viewPostOk() {
     const G = soc();
@@ -1773,10 +1807,10 @@
       return `<div class="ok-page"><h1 class="title">A post for your OK</h1>${field({ id: 'soc-no-note', label: 'Why not? (optional)', value: G.noNote || '', bind: 'T.social.noNote', live: '1' })}<div class="mt16">${btn('primary', 'Tell Referral Health not to post it', 'soc-decline-send')}</div><p class="mt16">${link('Cancel', 'soc-ok-cancel')}</p></div>`;
     }
     const where = ['Facebook', 'LinkedIn', 'Instagram'].map((n) => `<p>${n}: ${esc(owner)}</p>`).join('')
-      + (p.accounts === 'both' ? `<p class="mt8">It also goes on Referral Health's Facebook, LinkedIn and Instagram.</p>` : '');
+      + (p.accounts === 'both' ? `<p class="mt8">It also goes on Referral Health’s Facebook, LinkedIn and Instagram.</p>` : '');
     const versions = ['Facebook', 'LinkedIn', 'Instagram'].map((n) => `<h3>On ${n}</h3><p>${esc(p.copy[n])}</p>`).join('');
-    const mentioned = p.mention ? `<h2 class="h2 mt16">Mentioned</h2><p>Hannah Brooks, Tarrow Street Optometry</p><p class="small muted">Everyone mentioned is on the shortlist you confirmed.</p>` : '';
-    return `<div class="ok-page"><h1 class="title">A post for your OK</h1><p class="mt8">For ${esc(SOC_PRACTICE)}. Nothing goes on your accounts until you say yes.</p><h2 class="h2 mt16">Where it goes</h2>${where}<h2 class="h2 mt16">When</h2><p>${esc(whenLine)}</p><h2 class="h2 mt16">The post</h2><div class="ver">${versions}</div><p class="small muted mt16">Image description: ${esc(p.alt || 'An eye chart on a clinic wall.')}</p>${mentioned}<div class="mt16">${btn('primary', 'OK to post', 'soc-ok')}</div><p class="mt16">${link('Ask for a change', 'soc-change')}</p><p>${link("Don't post this", 'soc-decline')}</p></div>`;
+    const mentioned = p.mention ? `<h2 class="h2 mt16">Mentioned</h2><p>Hannah Brooks, Tarrow Street Optometry</p><p class="small muted">Everyone mentioned is from your confirmed clinics.</p>` : '';
+    return `<div class="ok-page"><h1 class="title">A post for your OK</h1><p class="mt8">For ${esc(SOC_PRACTICE)}. Nothing goes on your accounts until you say yes.</p><h2 class="h2 mt16">Where it goes</h2>${where}<h2 class="h2 mt16">When</h2><p>${esc(whenLine)}</p><h2 class="h2 mt16">The post</h2><div class="ver">${versions}</div><p class="small muted mt16">Image description: ${esc(p.alt || 'An eye chart on a clinic wall.')}</p>${mentioned}<div class="mt16">${btn('primary', 'OK to post', 'soc-ok')}</div><p class="mt16">${link('Ask for a change', 'soc-change')}</p><p>${link('Don’t post this', 'soc-decline')}</p></div>`;
   }
   /* =====================================================================
      PROTOTYPE CHROME, ROUTER, ACTIONS
@@ -1858,7 +1892,7 @@
 
   function modeRoute() {
     const h = (location.hash || '').replace(/^#/, '');
-    if (h === 'from-home') { S.mode = ''; S.fac = false; S.route = 'p1'; sync(); location.replace('#p1'); return true; }
+    if (h === 'from-home') { S.mode = ''; S.fac = false; sync(); S.route = nowPage(); location.replace('#' + S.route); return true; }
     if (h === 'test-practice') { S = fresh('practice'); S.route = 'p1'; sync(); location.replace('#p1'); return true; }
     if (h === 'test-team') { S = fresh('team'); sync(); ensureRequest(); S.clockMs = parseDT(K.received); S.route = 'home'; location.replace('#home'); return true; }
     // Between testers on one browser: forget the last person's report and start at the homepage.
@@ -1898,8 +1932,61 @@
     if (k.booking) return 'booked';
     return 'requested';
   }
+  // The practice's name for its list (content fixes 22 Dec): first pick until the summary is sent, then confirmed or to confirm.
+  const recConfirmed = (k) => !!(k && k.rec && k.recDone && k.rec.status === 'Confirmed with the practice');
+  const listShown = (k) => !!(k && k.sum && k.sum.sent);
+  const stillToConfirm = (k) => !!(k && k.held && !recConfirmed(k));
   function postCall() { return ['held', 'summary', 'levelask', 'signed', 'signed-blocked', 'started', 'teamnotnow'].includes(pStage()); }
   function teamEnded() { const s = pStage(); return s === 'teamnotnow' || s === 'noshow-notnow'; }
+  // One "now page" for every way in that names no screen: the homepage button, the plain link and the step 1 panel (return journey, 22 Dec).
+  function nowPage() {
+    if (!P.ds) return P.handSent ? 'p2-hand' : 'p1';
+    if (P.request) return P.request.cancelled && !P.request.stopped ? 'not-now' : 'received';
+    if (P.ending) return endingRoute();
+    const last = S.last && S.last.practice;
+    return ['choose', 'who', 'decision'].includes(last) ? last : 'report';
+  }
+  // Where the practice stands, in one clause that repeats the title of the page it leads to. Null when nothing has been chosen yet.
+  function whereNow() {
+    if (!P.ds) return null;
+    const r = rep(), n = pickCount(), talk = !r.quiet.length && !n;
+    const away = 'Go back to where you left off', setup = 'Go to your set-up';
+    if (!P.request) {
+      if (P.ending === 'self') return { text: 'You chose to contact the clinics you picked yourselves.', label: away };
+      if (P.ending === 'n1') return { text: n ? 'You chose Not now. Nobody from Referral Health will contact you or these clinics.' : 'You chose Not now. Nobody from Referral Health will contact you.', label: away };
+      return null;
+    }
+    if (P.request.cancelled && !P.request.stopped) return { text: 'You cancelled your set-up. Nobody from Referral Health will call you or contact any clinics.', label: away };
+    const k = teamK(), ps = pStage(), b = k && k.booking;
+    const fu = k && k.followupDue ? longDay(k.followupDue) : '', moved = k && k.dnhWhat === 'Moved to another time';
+    const say = {
+      requested: talk ? 'Referral Health will call you about your report.' : 'Set-up has started. Referral Health will call you within one business day.',
+      booked: b ? `Your call is booked for ${longDay(b.date)}, ${b.time}.` : '',
+      'dnh-follow': `${moved ? 'Your call is moving to another time.' : 'Your call did not go ahead.'} Referral Health will be in touch on ${fu}.`,
+      'dnh-rebook': moved ? 'Your call is moving to another time. Referral Health will be in touch to find another time.' : 'Your call did not go ahead. Referral Health will be in touch to find another time.',
+      held: 'Your call is done. Your summary comes next.',
+      summary: talk ? 'Your summary is in your email.' : `Your summary is in your email. Referral Health follows up on ${fu}.`,
+      levelask: 'Referral Health will call you about how much help you need.',
+      signed: k && k.job ? `Referral Health starts contacting your confirmed clinics by ${longDay(k.job.date)}.` : '',
+      'signed-blocked': 'Referral Health starts once your clinics are confirmed.',
+      started: 'Referral Health is contacting your confirmed clinics.',
+      stopped: 'You stopped the set-up. Nobody from Referral Health will contact you.',
+      teamnotnow: 'Nobody from Referral Health will contact you for now.',
+      'noshow-notnow': 'Nobody from Referral Health will contact you for now.',
+    }[ps];
+    // "Go to your set-up" only while a set-up is live; every ending, stopped included, goes back to where she left off.
+    return say ? { text: say, label: talk || teamEnded() || ps === 'stopped' ? away : setup } : null;
+  }
+  // The come-back line names only a link that was really sent (return journey, section 8).
+  const linkSentTo = () => P.lastSent || (P.ds && P.ds.hand && P.handSent) || '';
+  function comeBack(onD2) {
+    const to = linkSentTo(), k = teamK();
+    if (to) return `To come back, open this page on this device, or use the link sent to ${to}.`;
+    if (onD2 && k && k.sum && k.sum.sent) return 'To come back, open this page on this device, or use the link in your summary email.';
+    return 'To come back, open this page on this device.';
+  }
+  // "Add newer numbers" on an ending, only when no call was held (the post-call path waits on finding B).
+  const newerLink = () => (teamK() && teamK().held ? '' : link('Add newer numbers', 'go', 'p1'));
   // Leaves a screen that is untrue while a call request is live, without adding a step to the browser's Back.
   function toReceived() { P.change = null; P.confirmCancel = false; P.ending = 'd2'; location.replace('#received'); return ''; }
   function resetReportState(kind) {
@@ -2033,6 +2120,7 @@
     },
     // The way back from a drill-in. From a practice page opened in All practices, back lands on that list.
     back(arg) { if (arg === 'all-practices') { S.scrollTo = 'all-practices'; go('home'); return; } if (['received', 'not-now', 'will-contact', 'who', 'decision', 'choose'].includes(arg)) { if (P.change === 'pick') P.change = null; P.confirmCancel = false; } if (arg === 'received' || arg === 'not-now' || arg === 'will-contact') { P.change = null; P.confirmCancel = false; } go(arg); },
+    'go-now'() { go(nowPage()); },
     step(arg) { if (arg === 'choose' && P.ending) { P.change = 'pick'; P.pickReturn = endingRoute(); } go(arg); },
     jump(arg) { const el = document.getElementById(arg); if (el) { el.scrollIntoView({ block: 'start' }); const f = el.querySelector('input,select,button,a'); if (f) f.focus({ preventScroll: true }); } },
     'simulate-link'() { resetReportState('clean'); P.ds.hand = true; P.handReleased = true; go('report'); },
@@ -2364,7 +2452,7 @@
     copy() {
       const v = P.copy.email.trim();
       if (!isEmail(v)) { P.copy.err = 'Enter an email address, like name@example.com'; schedule(); setTimeout(() => { const el = document.getElementById('copy-email'); if (el) el.focus(); }, 0); return; }
-      P.copy = { open: false, email: v, err: '', sent: v }; schedule(); setTimeout(() => { const el = app.querySelector('[data-act="copy-again"]'); if (el) el.focus({ preventScroll: true }); }, 0);
+      P.copy = { open: false, email: v, err: '', sent: v }; P.lastSent = v; schedule(); setTimeout(() => { const el = app.querySelector('[data-act="copy-again"]'); if (el) el.focus({ preventScroll: true }); }, 0);
     },
     d1() {
       const d = P.d1; if (d.sending) return;
@@ -2633,7 +2721,7 @@
   if (!modeRoute()) {
     const initial = routeFromHash();
     if (initial) S.route = initial;
-    else if (!location.hash) S.route = S.mode === 'team' ? 'home' : (P.ending ? endingRoute() : S.route || 'p1');
+    else if (!location.hash) S.route = S.mode === 'team' ? 'home' : PETER_ROUTE(S.route) ? S.route : nowPage();
     if (P.typedRows.some((r) => r.name.trim()) && S.route === 'p1' && P.method === 'typed') P.typedKept = true;
     S.hold = false;
     render();

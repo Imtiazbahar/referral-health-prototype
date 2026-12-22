@@ -379,6 +379,22 @@ a { color: inherit; text-decoration: none; }
   .spark-list li { grid-template-columns: minmax(0, 1fr) 80px 64px; }
 }
 
+/* Tablet grid (22 Dec): 32px margins from 600, buttons at their own width in a row, the closing text capped. */
+@media (min-width: 600px) {
+  :root { --side: 32px; }
+  .actions { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 16px; }
+  .actions .btn { width: auto; }
+  .actions .btn-label { flex: none; }
+  .close .btn { width: auto; justify-self: start; }
+  .close .btn-label { flex: none; }
+  .close .body-lg { max-width: 560px; }
+}
+
+/* Re-review (22 Dec): tablet line length. The intro, the steps and the plan lines stop at 33em, about 70 characters. */
+@media (min-width: 600px) and (max-width: 904px) {
+  .problem .body-lg, .step-cell p:last-child, .plan-grid li p:last-child { max-width: 33em; }
+}
+
 @media (min-width: 905px) {
   :root {
     --side: 80px;

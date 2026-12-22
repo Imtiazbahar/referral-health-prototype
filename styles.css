@@ -405,7 +405,7 @@ select.input {
 @media (pointer: coarse) {
   .est-val::after { content: ""; position: absolute; inset: -9px -5px; }
 }
-@media (max-width: 880px) {
+@media (max-width: 599px) {
   .est-fig { min-height: 36px; }
   .est-fig .num { font-size: 36px; }
 }
@@ -516,15 +516,11 @@ select.input {
 }
 
 /* ---------- Narrow screens (phone), as the proof ---------- */
-@media (max-width: 880px) {
-  :root { --side: 16px; --gutter: 16px; }
-  .figure { font-size: 72px; }
+@media (max-width: 904px) {
   .title { font-size: 32px; } /* homepage section title size on narrow screens; phones go to 28px below */
   .search, .nav a.home { display: none; }
   .nav-left { gap: 16px; }
   .band-head { flex-direction: column; align-items: flex-start; }
-  .na-row, .ap-row { gap: 4px; }
-  .ap-head { display: none; }
   .reports, .split, .split-even, .finding, .asides { grid-template-columns: 1fr; }
   .split > aside, .split-even > :last-child { padding-left: 0; margin-top: 64px; }
   .tracker { grid-template-columns: 1fr; row-gap: 16px; }
@@ -532,18 +528,29 @@ select.input {
   .tracker li::before { top: 8px; }
   .band-lead { font-size: 20px; }
   .sub-links { flex-basis: 100%; }
+  .tracker li::after { display: none; }
+  .stepper { gap: 16px; }
+  .band .btn { white-space: normal; height: auto; min-height: 48px; padding-top: 12px; padding-bottom: 12px; text-align: center; }
+  /* Long labels: one line where they fit, two even lines where they do not. */
+  .band .btn, .next .btn, .who-actions .btn { padding-left: 16px; padding-right: 16px; text-wrap: balance; }
+  .who-layout { grid-template-columns: 1fr; }
+  .who-actions { position: static; order: -1; width: 100%; margin-bottom: 40px; }
+}
+@media (max-width: 599px) {
+  :root { --side: 16px; --gutter: 16px; }
+  .figure { font-size: 72px; }
+  .na-row, .ap-row { gap: 4px; }
+  .ap-head { display: none; }
   .row.linked::before { inset: 0 -8px; }
   .na-row, .ap-row { grid-template-columns: 1fr 16px; }
   .na-row > *:not(.chev), .ap-row > *:not(.chev) { grid-column: 1; }
   .na-row .chev, .ap-row .chev { grid-column: 2; grid-row: 1; }
-  .tracker li::after { display: none; }
   .q-row { grid-template-columns: 2fr 1fr 1fr 1fr 1.4fr; gap: 8px; font-size: 14px; }
   .q-person .who { padding-left: 8px; }
   .pick-row { grid-template-columns: 1fr 64px 72px; gap: 12px; }
   .choose-row { grid-template-columns: 44px 1fr 112px; gap: 4px 12px; }
   .choose-row .bar { display: none; }
   .choose-people { padding-left: 56px; }
-  .stepper { gap: 16px; }
   .next { flex-direction: column; align-items: flex-start; }
   .next-act { justify-content: flex-start; }
   .next-side { align-items: stretch; width: 100%; }
@@ -563,16 +570,11 @@ select.input {
   .t-row > :first-child { grid-column: 1 / -1; }
   .t-head > :first-child { display: none; }
   .rec-sec .sbody { padding-left: 0; }
-  .band .btn { white-space: normal; height: auto; min-height: 48px; padding-top: 12px; padding-bottom: 12px; text-align: center; }
   .next .btn { white-space: normal; height: auto; min-height: 48px; padding: 12px 24px; text-align: center; }
-  /* Long labels: one line where they fit, two even lines where they do not. */
-  .band .btn, .next .btn, .who-actions .btn { padding-left: 16px; padding-right: 16px; text-wrap: balance; }
-  .who-layout { grid-template-columns: 1fr; }
-  .who-actions { position: static; order: -1; width: 100%; margin-bottom: 40px; }
 }
 
 /* Report table below 600: name and change on one line, months as a quiet line under it */
-@media (max-width: 600px) {
+@media (max-width: 599px) {
   .q-head { display: none; }
   .q-row { grid-template-columns: 1fr auto; gap: 4px 16px; font-size: 16px; }
   .q-row .n:not(.chg) { display: none; }
@@ -627,7 +629,7 @@ select.input {
 .block-line .small { display: block; }
 .tier-lead { margin-top: 8px; max-width: 40em; }
 .tier-lead + .tier-list { margin-top: 16px; }
-@media (max-width: 880px) {
+@media (max-width: 904px) {
   .tgroups { display: none; }
   .tracker-w { padding-top: 24px; }
   .tline { display: flex; width: 100%; }
@@ -662,9 +664,12 @@ select.input {
 .soc-versions .ver:last-of-type { border-radius: 6px 6px 20px 20px; }
 .ver.ink { border-radius: 20px; }
 .soc-choice, .soc-steps span { border-radius: 6px; }
-@media (max-width: 880px) {
+@media (max-width: 904px) {
   .btn.btn-split, .band .btn.btn-split, .next .btn.btn-split, .who-actions .btn.btn-split, .mail .form-end .btn.btn-split { padding: 0; height: auto; min-height: 48px; text-align: left; }
-  .btn-split .btn-label { white-space: normal; text-wrap: balance; padding: 12px 16px 12px 20px; flex: 1 1 auto; min-width: 0; }
+  .btn-split .btn-label { white-space: normal; text-wrap: balance; min-width: 0; }
+}
+@media (max-width: 599px) {
+  .btn-split .btn-label { padding: 12px 16px 12px 20px; flex: 1 1 auto; }
   .next .btn.btn-split, .who-actions .btn.btn-split, .pick-next .next-act .btn.btn-split, .mail .form-end .btn.btn-split, .self-mail .mail-opener .btn.btn-split { width: 100%; }
   .who-actions .btn-outline { padding-left: 20px; }
 }
@@ -679,3 +684,60 @@ select.input {
   .stepper li .lbl, .stepper li .sn { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) { .btn-split:not([aria-disabled="true"]):hover .btn-arrow { background-position: center; } }
+/* ===== F1 tablet: 600-904 gets its own grid (8 columns, 24 gutters, 32 margins) ===== */
+@media (min-width: 600px) { :root { --side: 32px; --gutter: 24px; } }
+@media (min-width: 600px) and (max-width: 904px) {
+  .asides { grid-template-columns: 1fr 1fr; }                       /* 4 + 4 of 8 columns */
+  .who-actions { justify-self: start; width: auto; max-width: 100%; } /* cluster as wide as its widest item, as on desktop */
+}
+.asides p, .bars .note, .finding .sentence { max-width: 40em; }
+
+/* ===== F2 Posts ===== */
+/* Step line: the team tracker, four steps, horizontal at every width */
+.tracker.t4 { grid-template-columns: repeat(4, minmax(0, 1fr)); padding-top: 0; max-width: 640px; row-gap: 0; }
+.tracker.t4 li { padding: 20px 0 0; display: block; }
+.tracker.t4 li::before { top: 0; }
+.tracker.t4 li::after { display: block; }
+.tracker.t4 li:last-child::after { display: none; }
+.post-ask { margin-top: 40px; }
+/* Choice rows: radio dot + label on hairlines */
+.choice-list { border-top: 1px solid var(--rule); max-width: 640px; margin-top: 16px; }
+.choice-list .opt.choice { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 16px 0; border-bottom: 1px solid var(--rule); font-size: 16px; font-weight: 400; text-align: left; position: relative; z-index: 0; }
+.choice-list .opt.choice::before { content: ""; position: absolute; inset: 0 -16px; border-radius: 6px; z-index: -1; transition: background-color 120ms ease; }
+.choice-list .opt.choice:not([aria-disabled="true"]):hover::before { background: var(--hover); }
+.choice-list .opt.choice[aria-checked="true"] { font-weight: 500; }
+.choice-list .opt.choice[aria-disabled="true"] { color: var(--muted); cursor: default; }
+.choice-list .opt.choice[aria-disabled="true"] .dot { border-color: var(--rule); }
+.choice-list .opt.choice .small { margin-left: 8px; }
+.choice-list + .small { margin-top: 16px; }
+/* Versions: hairline rows with the mono platform label */
+.ver-list { border-top: 1px solid var(--rule); }
+.ver-row { padding: 16px 0; border-bottom: 1px solid var(--rule); }
+.ver-row h3 { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; font-weight: 500; letter-spacing: 0.8px; text-transform: uppercase; line-height: 16px; color: var(--muted); margin-bottom: 8px; }
+.ver-row p { white-space: pre-wrap; }
+.post-page .soc-grid { grid-template-columns: 7fr 5fr; gap: var(--gutter); margin-top: 16px; }
+.post-page .soc-col { gap: 24px; max-width: 640px; }
+.post-end { margin-top: 40px; }
+@media (max-width: 904px) { .post-page .soc-grid { grid-template-columns: 1fr; row-gap: 40px; } }
+/* Posts list */
+.posts-act { margin-bottom: 40px; }
+.posts-page .section + .section { margin-top: 64px; }
+.posts-page .section > .h2 + .list, .posts-page .section > .h2 + .empty { margin-top: 16px; }
+.posts-page .empty { padding: 0; }
+.post-row { grid-template-columns: 3fr 6fr 3fr; gap: var(--gutter); }
+.posts-fold { margin-top: 24px; }
+.posts-fold + .posts-fold { margin-top: 8px; }
+.posts-page .posts-fold + .section, .posts-page .list + .section { margin-top: 64px; }
+@media (max-width: 599px) { .post-row { grid-template-columns: 1fr; gap: 4px; } }
+/* Round 2 */
+@media (min-width: 600px) and (max-width: 904px) { .who-layout > :not(.who-actions) { max-width: 640px; } }
+/* Round 2, also in the spec */
+@media (max-width: 599px) { .tracker.t4 { column-gap: 8px; } }
+@media (min-width: 600px) and (max-width: 904px) { .nav a.home { display: inline; } } /* Home and Posts links back on tablet; search stays hidden */
+/* Re-review (22 Dec): call requested (D2) and D1 keep the 640 content cap the who screen has, on tablet only */
+@media (min-width: 600px) and (max-width: 904px) {
+  .split-even > * { max-width: 640px; }
+  /* Text inside the column stops at 35em (560px at 16px, the homepage closing text measure), so lines stay near 70 characters. */
+  .split-even > * p { max-width: 35em; }
+  .band-line { max-width: 32em; } /* light text on ink sets narrower, so a tighter measure gives the same ~70 characters */
+}
